@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "17 4 * * MON-FRI"
 
+concurrency:
+  # cancel previous runs of the same workflow, except for pushes on given branches
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads') }}
+
 jobs:
   dockerfile-build-scheduled:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
