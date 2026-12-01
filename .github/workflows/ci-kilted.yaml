@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [ kilted ]
+    paths-ignore: [ '.pre-commit-config.yaml' ]
   push:
     branches: [ kilted ]
   schedule:
