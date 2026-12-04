@@ -49,7 +49,7 @@ def generate_test_description():
                 'launch/cart_example_ft_sensor.launch.py',
             )
         ),
-        launch_arguments={'gz_args': '--headless-rendering -s'}.items(),
+        launch_arguments={'gz_args': '--headless-rendering -s', 'namespace': 'r1'}.items(),
     )
 
     return LaunchDescription([launch_include, KeepAliveProc(), ReadyToTest()])
@@ -82,7 +82,7 @@ class TestFixture(unittest.TestCase):
 
     def test_check_if_msgs_published(self):
         check_if_js_published(
-            '/joint_states',
+            '/r1/joint_states',
             ['slider_to_cart'],
         )
 
@@ -99,7 +99,7 @@ class TestFixture(unittest.TestCase):
 
         sub = self.node.create_subscription(
             JointState,
-            '/joint_states',
+            '/r1/joint_states',
             callback,
             10
         )
@@ -140,12 +140,13 @@ class TestFixture(unittest.TestCase):
             'joint_state_broadcaster',
             'force_torque_sensor_broadcaster'
         ]
-        check_controllers_running(self.node, cnames)
+        check_controllers_running(self.node, cnames, namespace='r1')
 
         # 3) Launch the node that moves the joint
         proc_action = Node(
             package='gz_ros2_control_demos',
             executable='example_position',
+            namespace='r1',
             output='screen',
         )
 

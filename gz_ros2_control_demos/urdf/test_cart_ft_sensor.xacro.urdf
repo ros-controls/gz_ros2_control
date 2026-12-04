@@ -1,5 +1,8 @@
 <?xml version="1.0" ?>
-<robot name="cartopole">
+<robot name="cartopole"  xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="namespace" default="" />
+
   <link name="world"/>
   <link name="slideBar">
     <visual>
@@ -108,6 +111,9 @@
 
   <gazebo>
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <ros>
+        <namespace>$(arg namespace)</namespace>
+      </ros>
       <parameters>$(find gz_ros2_control_demos)/config/cart_controller_ft_sensor.yaml</parameters>
     </plugin>
   </gazebo>

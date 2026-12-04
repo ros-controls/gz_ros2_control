@@ -27,6 +27,7 @@ def generate_launch_description():
     # Launch Arguments
     use_sim_time = LaunchConfiguration('use_sim_time', default=True)
     gz_args = LaunchConfiguration('gz_args', default='')
+    namespace = LaunchConfiguration('namespace', default='')
 
     # Get URDF via xacro
     robot_description_content = Command(
@@ -37,6 +38,8 @@ def generate_launch_description():
                 [FindPackageShare('gz_ros2_control_demos'),
                  'urdf', 'test_cart_ft_sensor.xacro.urdf']
             ),
+            ' ',
+            'namespace:=', namespace,
         ]
     )
     robot_description = {'robot_description': robot_description_content}
@@ -59,6 +62,7 @@ def generate_launch_description():
     node_robot_state_publisher = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
+        namespace=namespace,
         output='screen',
         parameters=[robot_description]
     )
@@ -66,6 +70,7 @@ def generate_launch_description():
     gz_spawn_entity = Node(
         package='ros_gz_sim',
         executable='create',
+        namespace=namespace,
         output='screen',
         arguments=['-topic', 'robot_description',
                    '-name', 'cart', '-allow_renaming', 'true'],
@@ -74,12 +79,14 @@ def generate_launch_description():
     joint_state_broadcaster_spawner = Node(
         package='controller_manager',
         executable='spawner',
+        namespace=namespace,
         arguments=['joint_state_broadcaster',
                    ],
     )
     joint_trajectory_controller_spawner = Node(
         package='controller_manager',
         executable='spawner',
+        namespace=namespace,
         arguments=[
             'joint_trajectory_controller',
             '--param-file',
@@ -90,6 +97,7 @@ def generate_launch_description():
     force_torque_sensor_broadcaster = Node(
         package='controller_manager',
         executable='spawner',
+        namespace=namespace,
         arguments=[
             'force_torque_sensor_broadcaster',
             '--param-file',
@@ -139,4 +147,8 @@ def generate_launch_description():
             'use_sim_time',
             default_value=use_sim_time,
             description='If true, use simulated clock'),
+        DeclareLaunchArgument(
+            'namespace',
+            default_value='',
+            description='Namespace for the robot'),
     ])
