@@ -13,7 +13,7 @@
 # limitations under the License.
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.actions import RegisterEventHandler
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -22,12 +22,7 @@ from launch.substitutions import Command, FindExecutable, LaunchConfiguration, P
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
-
-def generate_launch_description():
-    # Launch Arguments
-    use_sim_time = LaunchConfiguration('use_sim_time', default=True)
-    gz_args = LaunchConfiguration('gz_args', default='')
-    namespace = LaunchConfiguration('namespace', default='')
+def single_cart_launch_description(namespace: str, mass: float = 1.0, y_position: float = 0.0):
 
     # Get URDF via xacro
     robot_description_content = Command(
@@ -40,6 +35,8 @@ def generate_launch_description():
             ),
             ' ',
             'namespace:=', namespace,
+            ' ',
+            'mass:=', str(mass)
         ]
     )
     robot_description = {'robot_description': robot_description_content}
@@ -48,14 +45,6 @@ def generate_launch_description():
             FindPackageShare('gz_ros2_control_demos'),
             'config',
             'cart_controller_ft_sensor.yaml',
-        ]
-    )
-
-    gazebo_world = PathJoinSubstitution(
-        [
-            FindPackageShare('gz_ros2_control_demos'),
-            'worlds',
-            'empty_ft_sensor.sdf',
         ]
     )
 
@@ -73,7 +62,8 @@ def generate_launch_description():
         namespace=namespace,
         output='screen',
         arguments=['-topic', 'robot_description',
-                   '-name', 'cart', '-allow_renaming', 'true'],
+                   '-name', f'cart_{namespace}',
+                   '-y', str(y_position)],
     )
 
     joint_state_broadcaster_spawner = Node(
@@ -105,22 +95,9 @@ def generate_launch_description():
             ],
     )
 
-    # Bridge
-    bridge = Node(
-        package='ros_gz_bridge',
-        executable='parameter_bridge',
-        arguments=['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock'],
-        output='screen'
-    )
-
-    return LaunchDescription([
-        # Launch gazebo environment
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                [PathJoinSubstitution([FindPackageShare('ros_gz_sim'),
-                                       'launch',
-                                       'gz_sim.launch.py'])]),
-            launch_arguments=[('gz_args', [gz_args, ' -r -v 1 ', gazebo_world])]),
+    return [
+        node_robot_state_publisher,
+        gz_spawn_entity,
         RegisterEventHandler(
             event_handler=OnProcessExit(
                 target_action=gz_spawn_entity,
@@ -139,16 +116,54 @@ def generate_launch_description():
                 on_exit=[force_torque_sensor_broadcaster],
             )
         ),
+    ]
+
+def multiple_cart_launch_descriptions(context):
+    num_carts = int(LaunchConfiguration('num_carts').perform(context))
+    launch_descriptions = []
+    for i in range(num_carts):
+        launch_descriptions.extend(single_cart_launch_description(
+            namespace=f'r{i + 1}',
+            mass=i + 1.0,
+            y_position=2.0 * i))
+    return launch_descriptions
+
+
+def generate_launch_description():
+    # Launch Arguments
+    use_sim_time = LaunchConfiguration('use_sim_time', default=True)
+    gz_args = LaunchConfiguration('gz_args', default='')
+
+    gazebo_world = PathJoinSubstitution(
+        [
+            FindPackageShare('gz_ros2_control_demos'),
+            'worlds',
+            'empty_ft_sensor.sdf',
+        ]
+    )
+
+    # Bridge
+    bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        arguments=['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock'],
+        output='screen'
+    )
+
+    return LaunchDescription([
+        # Launch gazebo environment
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                [PathJoinSubstitution([FindPackageShare('ros_gz_sim'),
+                                       'launch',
+                                       'gz_sim.launch.py'])]),
+            launch_arguments=[('gz_args', [gz_args, ' -r -v 1 ', gazebo_world])]),
         bridge,
-        node_robot_state_publisher,
-        gz_spawn_entity,
+        # Launch num_carts carts in the same gazebo world
+        OpaqueFunction(function=multiple_cart_launch_descriptions),
         # Launch Arguments
         DeclareLaunchArgument(
             'use_sim_time',
             default_value=use_sim_time,
             description='If true, use simulated clock'),
-        DeclareLaunchArgument(
-            'namespace',
-            default_value='',
-            description='Namespace for the robot'),
     ])

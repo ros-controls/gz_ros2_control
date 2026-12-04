@@ -35,6 +35,7 @@ import pytest
 import rclpy
 from rosgraph_msgs.msg import Clock
 
+NAMESPACES = ['r1', 'r2']
 
 # This function specifies the processes to be run for our test
 @pytest.mark.rostest
@@ -49,7 +50,7 @@ def generate_test_description():
                 'launch/cart_example_ft_sensor.launch.py',
             )
         ),
-        launch_arguments={'gz_args': '--headless-rendering -s', 'namespace': 'r1'}.items(),
+        launch_arguments={'gz_args': '--headless-rendering -s', 'num_carts': str(len(NAMESPACES))}.items(),
     )
 
     return LaunchDescription([launch_include, KeepAliveProc(), ReadyToTest()])
@@ -80,16 +81,10 @@ class TestFixture(unittest.TestCase):
         with WaitForTopics(topic_list, timeout=10.0):
             print('/clock is receiving messages!')
 
-    def test_check_if_msgs_published(self):
-        check_if_js_published(
-            '/r1/joint_states',
-            ['slider_to_cart'],
-        )
-
     # ---------------------------------------------------------
     # Helper: check initial slider position BEFORE any motion
     # ---------------------------------------------------------
-    def _check_initial_slider_position(self):
+    def _check_initial_slider_position(self, namespace):
         from sensor_msgs.msg import JointState
         msg = None
 
@@ -99,7 +94,7 @@ class TestFixture(unittest.TestCase):
 
         sub = self.node.create_subscription(
             JointState,
-            '/r1/joint_states',
+            f'/{namespace}/joint_states',
             callback,
             10
         )
@@ -131,31 +126,41 @@ class TestFixture(unittest.TestCase):
     # ---------------------------------------------------------
     def test_arm(self, launch_service, proc_info, proc_output):
 
-        # 1) Check initial position BEFORE any motion
-        self._check_initial_slider_position()
-
-        # 2) Check controllers
         cnames = [
             'joint_trajectory_controller',
             'joint_state_broadcaster',
             'force_torque_sensor_broadcaster'
         ]
-        check_controllers_running(self.node, cnames, namespace='r1')
 
-        # 3) Launch the node that moves the joint
-        proc_action = Node(
-            package='gz_ros2_control_demos',
-            executable='example_position',
-            namespace='r1',
-            output='screen',
-        )
+        for namespace in NAMESPACES:
+            with self.subTest(namespace=namespace):
 
-        with launch_testing.tools.launch_process(
-            launch_service, proc_action, proc_info, proc_output
-        ):
-            proc_info.assertWaitForShutdown(process=proc_action, timeout=300)
-            launch_testing.asserts.assertExitCodes(
-                proc_info,
-                process=proc_action,
-                allowable_exit_codes=[0]
-            )
+                # 1) Check joint_states topic is being published
+                check_if_js_published(
+                    f'/{namespace}/joint_states',
+                    ['slider_to_cart'],
+                )
+
+                # 2) Check initial position BEFORE any motion
+                self._check_initial_slider_position(namespace)
+
+                # 3) Check controllers
+                check_controllers_running(self.node, cnames, namespace=namespace)
+
+                # 4) Launch the node that moves the joint
+                proc_action = Node(
+                    package='gz_ros2_control_demos',
+                    executable='example_position',
+                    namespace=namespace,
+                    output='screen',
+                )
+
+                with launch_testing.tools.launch_process(
+                    launch_service, proc_action, proc_info, proc_output
+                ):
+                    proc_info.assertWaitForShutdown(process=proc_action, timeout=300)
+                    launch_testing.asserts.assertExitCodes(
+                        proc_info,
+                        process=proc_action,
+                        allowable_exit_codes=[0]
+                    )
