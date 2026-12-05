@@ -35,7 +35,10 @@ import pytest
 import rclpy
 from rosgraph_msgs.msg import Clock
 
+GRAVITY = 9.8
 NAMESPACES = ['r1', 'r2']
+CART_MASSES = {ns: n for n, ns in enumerate(NAMESPACES, start=1)}
+
 
 # This function specifies the processes to be run for our test
 @pytest.mark.rostest
@@ -122,6 +125,43 @@ class TestFixture(unittest.TestCase):
         print(f'Initial value verified: {actual_value} ≈ {expected_initial_value}')
 
     # ---------------------------------------------------------
+    # Helper: check cart weight from reported force.z
+    # ---------------------------------------------------------
+    def _check_cart_weight(self, namespace):
+        from geometry_msgs.msg import WrenchStamped
+        msg = None
+
+        def callback(m):
+            nonlocal msg
+            msg = m
+
+        sub = self.node.create_subscription(
+            WrenchStamped,
+            f'/{namespace}/force_torque_sensor_broadcaster/wrench',
+            callback,
+            10,
+        )
+
+        end_time = self.node.get_clock().now().nanoseconds + int(10e9)
+        while msg is None and self.node.get_clock().now().nanoseconds < end_time:
+            rclpy.spin_once(self.node, timeout_sec=0.1)
+
+        self.node.destroy_subscription(sub)
+
+        self.assertIsNotNone(msg, f'No wrench msg received on {namespace}')
+
+        expected_cart_weight = CART_MASSES[namespace] * GRAVITY
+        actual_cart_weight = abs(msg.wrench.force.z)
+        self.assertAlmostEqual(
+            actual_cart_weight,
+            expected_cart_weight,
+            places=2,
+            msg=f'Cart weight mismatch: expected {expected_cart_weight}, got {actual_cart_weight}'
+        )
+
+        print(f'Cart weight verified: {actual_cart_weight} ≈ {expected_cart_weight}')
+
+    # ---------------------------------------------------------
     # Main test
     # ---------------------------------------------------------
     def test_arm(self, launch_service, proc_info, proc_output):
@@ -144,10 +184,13 @@ class TestFixture(unittest.TestCase):
                 # 2) Check initial position BEFORE any motion
                 self._check_initial_slider_position(namespace)
 
-                # 3) Check controllers
+                # 3) Check cart weight from force torque sensor
+                self._check_cart_weight(namespace)
+
+                # 4) Check controllers
                 check_controllers_running(self.node, cnames, namespace=namespace)
 
-                # 4) Launch the node that moves the joint
+                # 5) Launch the node that moves the joint
                 proc_action = Node(
                     package='gz_ros2_control_demos',
                     executable='example_position',
