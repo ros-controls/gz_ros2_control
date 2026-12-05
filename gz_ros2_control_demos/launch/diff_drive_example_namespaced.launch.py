@@ -26,6 +26,7 @@ from launch_ros.substitutions import FindPackageShare
 def generate_launch_description():
     # Launch Arguments
     use_sim_time = LaunchConfiguration('use_sim_time', default=True)
+    gz_args = LaunchConfiguration('gz_args', default='')
 
     # Get URDF via xacro
     robot_description_content = Command(
@@ -71,9 +72,7 @@ def generate_launch_description():
         executable='spawner',
         arguments=[
             'joint_state_broadcaster',
-            '-c', '/r1/controller_manager'
-            '--controller-ros-args',
-            '-r /r1/diff_drive_controller/cmd_vel:=/r1/cmd_vel',
+            '-c', '/r1/controller_manager',
         ],
     )
     diff_drive_base_controller_spawner = Node(
@@ -83,8 +82,10 @@ def generate_launch_description():
             'diff_drive_base_controller',
             '--param-file',
             robot_controllers,
-            '-c', '/r1/controller_manager'
-            ],
+            '-c', '/r1/controller_manager',
+            '--controller-ros-args',
+            '-r /r1/diff_drive_controller/cmd_vel:=/r1/cmd_vel',
+        ],
     )
 
     # Bridge
@@ -102,7 +103,7 @@ def generate_launch_description():
                 [PathJoinSubstitution([FindPackageShare('ros_gz_sim'),
                                        'launch',
                                        'gz_sim.launch.py'])]),
-            launch_arguments=[('gz_args', [' -r -v 1 empty.sdf'])]),
+            launch_arguments=[('gz_args', [gz_args, ' -r -v 1 empty.sdf'])]),
         RegisterEventHandler(
             event_handler=OnProcessExit(
                 target_action=gz_spawn_entity,
