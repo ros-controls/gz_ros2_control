@@ -1,9 +1,5 @@
 <?xml version="1.0" ?>
-<robot name="cartopole"  xmlns:xacro="http://www.ros.org/wiki/xacro">
-
-  <xacro:arg name="namespace" default="" />
-  <xacro:arg name="mass" default="1.0" />
-
+<robot name="cartopole">
   <link name="world"/>
   <link name="slideBar">
     <visual>
@@ -37,7 +33,7 @@
       <origin xyz="0 0 0"/>
     </collision>
     <inertial>
-      <mass value="$(arg mass)"/>
+      <mass value="1"/>
       <inertia ixx="1.0" ixy="0.0" ixz="0.0" iyy="1.0" iyz="0.0" izz="1.0"/>
     </inertial>
   </link>
@@ -106,15 +102,12 @@
         <update_rate>10.0</update_rate>
         <always_on>true</always_on>
         <visualize>true</visualize>
-        <topic>$(arg namespace)/force_torque_sensor</topic>
+        <topic>force_torque_sensor</topic>
       </sensor>
   </gazebo>
 
   <gazebo>
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
-      <ros>
-        <namespace>$(arg namespace)</namespace>
-      </ros>
       <parameters>$(find gz_ros2_control_demos)/config/cart_controller_ft_sensor.yaml</parameters>
     </plugin>
   </gazebo>

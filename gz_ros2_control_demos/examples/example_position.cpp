@@ -118,7 +118,7 @@ int main(int argc, char * argv[])
     node->get_node_graph_interface(),
     node->get_node_logging_interface(),
     node->get_node_waitables_interface(),
-    "joint_trajectory_controller/follow_joint_trajectory");
+    "/joint_trajectory_controller/follow_joint_trajectory");
 
   while (true) {
     bool response =

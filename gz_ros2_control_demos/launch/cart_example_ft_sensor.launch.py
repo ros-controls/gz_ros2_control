@@ -13,7 +13,7 @@
 # limitations under the License.
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.actions import RegisterEventHandler
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -23,7 +23,10 @@ from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
 
-def single_cart_launch_description(namespace: str, mass: float = 1.0, y_position: float = 0.0):
+def generate_launch_description():
+    # Launch Arguments
+    use_sim_time = LaunchConfiguration('use_sim_time', default=True)
+    gz_args = LaunchConfiguration('gz_args', default='')
 
     # Get URDF via xacro
     robot_description_content = Command(
@@ -34,10 +37,6 @@ def single_cart_launch_description(namespace: str, mass: float = 1.0, y_position
                 [FindPackageShare('gz_ros2_control_demos'),
                  'urdf', 'test_cart_ft_sensor.xacro.urdf']
             ),
-            ' ',
-            'namespace:=', namespace,
-            ' ',
-            'mass:=', str(mass)
         ]
     )
     robot_description = {'robot_description': robot_description_content}
@@ -49,10 +48,17 @@ def single_cart_launch_description(namespace: str, mass: float = 1.0, y_position
         ]
     )
 
+    gazebo_world = PathJoinSubstitution(
+        [
+            FindPackageShare('gz_ros2_control_demos'),
+            'worlds',
+            'empty_ft_sensor.sdf',
+        ]
+    )
+
     node_robot_state_publisher = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
-        namespace=namespace,
         output='screen',
         parameters=[robot_description]
     )
@@ -60,24 +66,20 @@ def single_cart_launch_description(namespace: str, mass: float = 1.0, y_position
     gz_spawn_entity = Node(
         package='ros_gz_sim',
         executable='create',
-        namespace=namespace,
         output='screen',
         arguments=['-topic', 'robot_description',
-                   '-name', f'cart_{namespace}',
-                   '-y', str(y_position)],
+                   '-name', 'cart', '-allow_renaming', 'true'],
     )
 
     joint_state_broadcaster_spawner = Node(
         package='controller_manager',
         executable='spawner',
-        namespace=namespace,
         arguments=['joint_state_broadcaster',
                    ],
     )
     joint_trajectory_controller_spawner = Node(
         package='controller_manager',
         executable='spawner',
-        namespace=namespace,
         arguments=[
             'joint_trajectory_controller',
             '--param-file',
@@ -88,60 +90,11 @@ def single_cart_launch_description(namespace: str, mass: float = 1.0, y_position
     force_torque_sensor_broadcaster = Node(
         package='controller_manager',
         executable='spawner',
-        namespace=namespace,
         arguments=[
             'force_torque_sensor_broadcaster',
             '--param-file',
             robot_controllers,
             ],
-    )
-
-    return [
-        node_robot_state_publisher,
-        gz_spawn_entity,
-        RegisterEventHandler(
-            event_handler=OnProcessExit(
-                target_action=gz_spawn_entity,
-                on_exit=[joint_state_broadcaster_spawner],
-            )
-        ),
-        RegisterEventHandler(
-            event_handler=OnProcessExit(
-                target_action=joint_state_broadcaster_spawner,
-                on_exit=[joint_trajectory_controller_spawner],
-            )
-        ),
-        RegisterEventHandler(
-            event_handler=OnProcessExit(
-                target_action=joint_trajectory_controller_spawner,
-                on_exit=[force_torque_sensor_broadcaster],
-            )
-        ),
-    ]
-
-
-def multiple_cart_launch_descriptions(context):
-    num_carts = int(LaunchConfiguration('num_carts').perform(context))
-    launch_descriptions = []
-    for i in range(num_carts):
-        launch_descriptions.extend(single_cart_launch_description(
-            namespace=f'r{i + 1}',
-            mass=i + 1.0,
-            y_position=2.0 * i))
-    return launch_descriptions
-
-
-def generate_launch_description():
-    # Launch Arguments
-    use_sim_time = LaunchConfiguration('use_sim_time', default=True)
-    gz_args = LaunchConfiguration('gz_args', default='')
-
-    gazebo_world = PathJoinSubstitution(
-        [
-            FindPackageShare('gz_ros2_control_demos'),
-            'worlds',
-            'empty_ft_sensor.sdf',
-        ]
     )
 
     # Bridge
@@ -160,9 +113,27 @@ def generate_launch_description():
                                        'launch',
                                        'gz_sim.launch.py'])]),
             launch_arguments=[('gz_args', [gz_args, ' -r -v 1 ', gazebo_world])]),
+        RegisterEventHandler(
+            event_handler=OnProcessExit(
+                target_action=gz_spawn_entity,
+                on_exit=[joint_state_broadcaster_spawner],
+            )
+        ),
+        RegisterEventHandler(
+            event_handler=OnProcessExit(
+                target_action=joint_state_broadcaster_spawner,
+                on_exit=[joint_trajectory_controller_spawner],
+            )
+        ),
+        RegisterEventHandler(
+            event_handler=OnProcessExit(
+                target_action=joint_trajectory_controller_spawner,
+                on_exit=[force_torque_sensor_broadcaster],
+            )
+        ),
         bridge,
-        # Launch num_carts carts in the same gazebo world
-        OpaqueFunction(function=multiple_cart_launch_descriptions),
+        node_robot_state_publisher,
+        gz_spawn_entity,
         # Launch Arguments
         DeclareLaunchArgument(
             'use_sim_time',

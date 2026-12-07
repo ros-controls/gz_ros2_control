@@ -624,6 +624,32 @@ TEST_F(TestGazeboSimSystem, SensorNotInHardwareInfoIsSkipped)
   read();
 }
 
+TEST_F(TestGazeboSimSystem, SensorInAnotherModelIsSkipped)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  add_sim_sensor<gz::sim::components::Imu>("imu_sensor", "/test_gz_system/own_imu");
+  add_sim_sensor<gz::sim::components::ForceTorque>("ft_sensor", "/test_gz_system/own_ft");
+
+  // A second robot in the world with colliding sensor names
+  const auto other_model = ecm_.CreateEntity();
+  ecm_.SetParentEntity(
+    add_sim_sensor<gz::sim::components::Imu>("imu_sensor", "/test_gz_system/other_imu"),
+    other_model);
+  ecm_.SetParentEntity(
+    add_sim_sensor<gz::sim::components::ForceTorque>("ft_sensor", "/test_gz_system/other_ft"),
+    other_model);
+
+  info_.sensors = {
+    make_sensor("imu_sensor", kImuInterfaces),
+    make_sensor("ft_sensor", kForceTorqueInterfaces)};
+  ASSERT_TRUE(init_system());
+
+  // 3 joint state interfaces and one set of interfaces per sensor
+  EXPECT_EQ(
+    state_interfaces_.size(), 3u + kImuInterfaces.size() + kForceTorqueInterfaces.size());
+}
+
 TEST_F(TestGazeboSimSystem, SensorMissingInSimulationExportsNoInterfaces)
 {
   add_sim_joint("joint1");

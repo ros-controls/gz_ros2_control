@@ -35,10 +35,6 @@ import pytest
 import rclpy
 from rosgraph_msgs.msg import Clock
 
-GRAVITY = 9.8
-NAMESPACES = ['r1', 'r2']
-CART_MASSES = {ns: n for n, ns in enumerate(NAMESPACES, start=1)}
-
 
 # This function specifies the processes to be run for our test
 @pytest.mark.rostest
@@ -53,7 +49,7 @@ def generate_test_description():
                 'launch/cart_example_ft_sensor.launch.py',
             )
         ),
-        launch_arguments={'gz_args': '--headless-rendering -s', 'num_carts': str(len(NAMESPACES))}.items(),
+        launch_arguments={'gz_args': '--headless-rendering -s'}.items(),
     )
 
     return LaunchDescription([launch_include, KeepAliveProc(), ReadyToTest()])
@@ -84,10 +80,16 @@ class TestFixture(unittest.TestCase):
         with WaitForTopics(topic_list, timeout=10.0):
             print('/clock is receiving messages!')
 
+    def test_check_if_msgs_published(self):
+        check_if_js_published(
+            '/joint_states',
+            ['slider_to_cart'],
+        )
+
     # ---------------------------------------------------------
     # Helper: check initial slider position BEFORE any motion
     # ---------------------------------------------------------
-    def _check_initial_slider_position(self, namespace):
+    def _check_initial_slider_position(self):
         from sensor_msgs.msg import JointState
         msg = None
 
@@ -97,7 +99,7 @@ class TestFixture(unittest.TestCase):
 
         sub = self.node.create_subscription(
             JointState,
-            f'/{namespace}/joint_states',
+            '/joint_states',
             callback,
             10
         )
@@ -125,85 +127,34 @@ class TestFixture(unittest.TestCase):
         print(f'Initial value verified: {actual_value} ≈ {expected_initial_value}')
 
     # ---------------------------------------------------------
-    # Helper: check cart weight from reported force.z
-    # ---------------------------------------------------------
-    def _check_cart_weight(self, namespace):
-        from geometry_msgs.msg import WrenchStamped
-        msg = None
-
-        def callback(m):
-            nonlocal msg
-            msg = m
-
-        sub = self.node.create_subscription(
-            WrenchStamped,
-            f'/{namespace}/force_torque_sensor_broadcaster/wrench',
-            callback,
-            10,
-        )
-
-        end_time = self.node.get_clock().now().nanoseconds + int(10e9)
-        while msg is None and self.node.get_clock().now().nanoseconds < end_time:
-            rclpy.spin_once(self.node, timeout_sec=0.1)
-
-        self.node.destroy_subscription(sub)
-
-        self.assertIsNotNone(msg, f'No wrench msg received on {namespace}')
-
-        expected_cart_weight = CART_MASSES[namespace] * GRAVITY
-        actual_cart_weight = abs(msg.wrench.force.z)
-        self.assertAlmostEqual(
-            actual_cart_weight,
-            expected_cart_weight,
-            places=2,
-            msg=f'Cart weight mismatch: expected {expected_cart_weight}, got {actual_cart_weight}'
-        )
-
-        print(f'Cart weight verified: {actual_cart_weight} ≈ {expected_cart_weight}')
-
-    # ---------------------------------------------------------
     # Main test
     # ---------------------------------------------------------
     def test_arm(self, launch_service, proc_info, proc_output):
 
+        # 1) Check initial position BEFORE any motion
+        self._check_initial_slider_position()
+
+        # 2) Check controllers
         cnames = [
             'joint_trajectory_controller',
             'joint_state_broadcaster',
             'force_torque_sensor_broadcaster'
         ]
+        check_controllers_running(self.node, cnames)
 
-        for namespace in NAMESPACES:
-            with self.subTest(namespace=namespace):
+        # 3) Launch the node that moves the joint
+        proc_action = Node(
+            package='gz_ros2_control_demos',
+            executable='example_position',
+            output='screen',
+        )
 
-                # 1) Check joint_states topic is being published
-                check_if_js_published(
-                    f'/{namespace}/joint_states',
-                    ['slider_to_cart'],
-                )
-
-                # 2) Check initial position BEFORE any motion
-                self._check_initial_slider_position(namespace)
-
-                # 3) Check cart weight from force torque sensor
-                self._check_cart_weight(namespace)
-
-                # 4) Check controllers
-                check_controllers_running(self.node, cnames, namespace=namespace)
-
-                # 5) Launch the node that moves the joint
-                proc_action = Node(
-                    package='gz_ros2_control_demos',
-                    executable='example_position',
-                    namespace=namespace,
-                    output='screen',
-                )
-
-                with launch_testing.tools.launch_process(
-                    launch_service, proc_action, proc_info, proc_output
-                ):
-                    proc_info.assertWaitForShutdown(process=proc_action, timeout=300)
-                    launch_testing.asserts.assertExitCodes(
-                        proc_info,
-                        process=proc_action,
-                        allowable_exit_codes=[0]
-                    )
+        with launch_testing.tools.launch_process(
+            launch_service, proc_action, proc_info, proc_output
+        ):
+            proc_info.assertWaitForShutdown(process=proc_action, timeout=300)
+            launch_testing.asserts.assertExitCodes(
+                proc_info,
+                process=proc_action,
+                allowable_exit_codes=[0]
+            )
