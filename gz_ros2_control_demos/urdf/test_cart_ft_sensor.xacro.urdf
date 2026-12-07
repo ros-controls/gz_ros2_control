@@ -106,7 +106,7 @@
         <update_rate>10.0</update_rate>
         <always_on>true</always_on>
         <visualize>true</visualize>
-        <topic>force_torque_sensor</topic>
+        <topic>$(arg namespace)/force_torque_sensor</topic>
       </sensor>
   </gazebo>
 
