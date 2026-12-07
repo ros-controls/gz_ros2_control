@@ -84,7 +84,7 @@ def generate_launch_description():
             robot_controllers,
             '-c', '/r1/controller_manager',
             '--controller-ros-args',
-            '-r /r1/diff_drive_controller/cmd_vel:=/r1/cmd_vel',
+            '-r /r1/diff_drive_base_controller/cmd_vel:=/r1/cmd_vel',
         ],
     )
 

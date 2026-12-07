@@ -241,7 +241,7 @@ Additionally, one can specify a namespace and remapping rules, which will be for
           ...
           <ros>
             <namespace>my_namespace</namespace>
-            <remapping>/robot_description:=/robot_description_full</remapping>
+            <remapping>robot_description:=/robot_description_full</remapping>
           </ros>
         </plugin>
       </gazebo>
@@ -254,7 +254,7 @@ Additionally, one can specify a namespace and remapping rules, which will be for
         ...
         <ros>
           <namespace>my_namespace</namespace>
-          <remapping>/robot_description:=/robot_description_full</remapping>
+          <remapping>robot_description:=/robot_description_full</remapping>
         </ros>
       </plugin>
 
