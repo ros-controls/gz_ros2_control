@@ -515,7 +515,7 @@ bool GazeboSimSystem::initSim(
   }
 
   // Store the Gazebo model entity for use in registerSensors()
-  // This is safe because we already verified that enableJoints is not empty above
+  // enableJoints is never empty here as initSim isn't called if there are no enabled joints
   this->dataPtr->model_entity_ = _ecm.ParentEntity(enableJoints.begin()->second);
 
   registerSensors(hardware_info);
