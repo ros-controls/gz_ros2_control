@@ -23,12 +23,12 @@ import unittest
 
 from ament_index_python.packages import get_package_share_directory
 from controller_manager.test_utils import check_controllers_running
+from gz_ros2_control_tests.gazebo import stop_gazebo
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_testing.actions import ReadyToTest
 from launch_testing.util import KeepAliveProc
-import psutil
 import pytest
 import rclpy
 
@@ -59,14 +59,7 @@ class TestFixture(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        for proc in psutil.process_iter():
-            # check whether the process name matches
-            if proc.name() == 'ruby' or 'gz sim' in proc.name():
-                # up to version 9 of gz-sim
-                proc.kill()
-            if 'gz-sim' in proc.name():
-                # from version 10 of gz-sim
-                proc.kill()
+        stop_gazebo()
         rclpy.shutdown()
 
     def setUp(self):
