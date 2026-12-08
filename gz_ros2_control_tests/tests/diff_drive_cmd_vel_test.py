@@ -15,7 +15,7 @@
 
 # Regression test: the diff drive demo has to remap the command topic of
 # diff_drive_base_controller to /cmd_vel, which is the topic used by the docs
-# and by the example_diff_drive node.
+# and by the example_mobile_robots node.
 
 import os
 import time
