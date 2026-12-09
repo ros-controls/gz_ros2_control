@@ -5,25 +5,11 @@
   <!-- color of the chassis box, one of the materials defined below (orange, blue, red, black, white) -->
   <xacro:arg name="chassis_color" default="orange" />
 
-  <!-- chassis box center (visual, collision, inertial) relative to the chassis link -->
-  <xacro:property name="chassis_x" value="-0.151427" />
-  <xacro:property name="chassis_y" value="0" />
-  <xacro:property name="chassis_z" value="0.5" />
-
-  <!-- caster joint origin relative to the chassis -->
-  <xacro:property name="caster_x" value="-0.957138" />
-  <xacro:property name="caster_y" value="0" />
-  <xacro:property name="caster_z" value="0.2" />
-
-  <!-- wheel joint origins relative to the chassis, the right wheel is mirrored at y = 0 -->
+  <!-- wheel joint origin relative to the chassis (x, z) and wheel radius, used to place the chassis
+       frame on the ground; wheel_radius must match wheel_radius in config/diff_drive_controller.yaml -->
   <xacro:property name="wheel_x" value="0.554283" />
-  <xacro:property name="wheel_y" value="0.625029" />
   <xacro:property name="wheel_z" value="0.3" />
-  <xacro:property name="wheel_roll" value="-1.5707" />
-
-  <!-- wheel and caster sizes (spheres), wheel_radius must match wheel_radius in config/diff_drive_controller.yaml -->
   <xacro:property name="wheel_radius" value="0.3" />
-  <xacro:property name="caster_radius" value="0.2" />
 
   <material name="orange">
     <color rgba="0.8 0.4 0.0 1.0"/>
@@ -58,14 +44,14 @@
   <!-- Chassis Link -->
   <link name="chassis">
     <collision>
-      <origin xyz="${chassis_x} ${chassis_y} ${chassis_z}" rpy="0 0 0"/>
+      <origin xyz="-0.151427 0 0.5" rpy="0 0 0"/>
       <geometry>
         <box size="2.01142 1 0.568726"/>
       </geometry>
     </collision>
 
     <visual>
-      <origin xyz="${chassis_x} ${chassis_y} ${chassis_z}" rpy="0 0 0"/>
+      <origin xyz="-0.151427 0 0.5" rpy="0 0 0"/>
       <geometry>
         <box size="2.01142 1 0.568726"/>
       </geometry>
@@ -73,7 +59,7 @@
     </visual>
 
     <inertial>
-      <origin xyz="${chassis_x} ${chassis_y} ${chassis_z}" rpy="0 0 0"/>
+      <origin xyz="-0.151427 0 0.5" rpy="0 0 0"/>
       <mass value="1.14395"/>
       <inertia
         ixx="0.126164"
@@ -86,7 +72,7 @@
   </link>
 
   <joint name="left_wheel_joint" type="continuous">
-    <origin xyz="${wheel_x} ${wheel_y} ${wheel_z}" rpy="${wheel_roll} 0 0"/>
+    <origin xyz="${wheel_x} 0.625029 ${wheel_z}" rpy="-1.5707 0 0"/>
     <parent link="chassis"/>
     <child link="left_wheel"/>
     <axis xyz="0 0 1"/>
@@ -120,7 +106,7 @@
   </link>
 
   <joint name="right_wheel_joint" type="continuous">
-    <origin xyz="${wheel_x} ${-wheel_y} ${wheel_z}" rpy="${wheel_roll} 0 0"/>
+    <origin xyz="${wheel_x} -0.625029 ${wheel_z}" rpy="-1.5707 0 0"/>
     <parent link="chassis"/>
     <child link="right_wheel"/>
     <axis xyz="0 0 1"/>
@@ -154,7 +140,7 @@
   </link>
 
   <joint name="caster_joint" type="fixed">
-    <origin xyz="${caster_x} ${caster_y} ${caster_z}" rpy="0 0 0"/>
+    <origin xyz="-0.957138 0 0.2" rpy="0 0 0"/>
     <parent link="chassis"/>
     <child link="caster"/>
   </joint>
@@ -163,19 +149,19 @@
   <link name="caster">
     <collision>
       <geometry>
-        <sphere radius="${caster_radius}"/>
+        <sphere radius="0.2"/>
       </geometry>
     </collision>
 
     <visual>
       <geometry>
-        <sphere radius="${caster_radius}"/>
+        <sphere radius="0.2"/>
       </geometry>
       <material name="white"/>
     </visual>
 
     <inertial>
-      <origin xyz="${caster_x} ${caster_y} ${caster_z}" rpy="0 0 0"/>
+      <origin xyz="-0.957138 0 0.2" rpy="0 0 0"/>
       <mass value="0.005"/>
       <inertia
         ixx="0.1"
