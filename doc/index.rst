@@ -228,7 +228,7 @@ or via ROS parameters:
       hold_joints: false
       position_proportional_gain: 0.5
 
-Additionally, one can specify a namespace and remapping rules, which will be forwarded to the controller_manager and loaded controllers. Add the following ``<ros>`` section:
+Additionally, one can specify a namespace and remapping rules, which will be forwarded to the controller_manager, the hardware component nodes and loaded controllers. Add the following ``<ros>`` section:
 
 .. tabs::
 
@@ -241,7 +241,7 @@ Additionally, one can specify a namespace and remapping rules, which will be for
           ...
           <ros>
             <namespace>my_namespace</namespace>
-            <remapping>/robot_description:=/robot_description_full</remapping>
+            <remapping>robot_description:=/robot_description_full</remapping>
           </ros>
         </plugin>
       </gazebo>
@@ -254,7 +254,7 @@ Additionally, one can specify a namespace and remapping rules, which will be for
         ...
         <ros>
           <namespace>my_namespace</namespace>
-          <remapping>/robot_description:=/robot_description_full</remapping>
+          <remapping>robot_description:=/robot_description_full</remapping>
         </ros>
       </plugin>
 
