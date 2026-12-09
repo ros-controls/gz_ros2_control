@@ -8,7 +8,7 @@
     <joint name="chassis_joint" type="fixed">
       <parent>base_link</parent>
       <child>chassis</child>
-      <pose relative_to="base_link">-0.151427 -0 0.5 0 0 0</pose>
+      <pose relative_to="base_link">-0.554283 -0 0.5 0 0 0</pose>
     </joint>
 
     <link name="chassis">
@@ -212,7 +212,7 @@
     </ros2_control>
 
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
-      <parameters>$(find gz_ros2_control_demos)/config/diff_drive_controller_velocity.yaml</parameters>
+      <parameters>$(find gz_ros2_control_demos)/config/diff_drive_controller.yaml</parameters>
     </plugin>
 
   </model>
