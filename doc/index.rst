@@ -230,7 +230,7 @@ or via ROS parameters:
       hold_joints: false
       position_proportional_gain: 0.5
 
-Additionally, one can specify a namespace and remapping rules, which will be forwarded to the controller_manager and loaded controllers. Add the following ``<ros>`` section:
+Additionally, one can specify a namespace and remapping rules, which will be forwarded to the controller_manager, the hardware component nodes and loaded controllers. Add the following ``<ros>`` section:
 
 .. tabs::
 
