@@ -247,36 +247,22 @@ void GazeboSimROS2ControlPlugin::Configure(
       std::chrono::duration<double>(1.0 / static_cast<double>(this->dataPtr->update_rate))));
 
   // Wait for CM to receive robot description from the topic and then initialize Resource Manager
-  const auto wait_start = std::chrono::steady_clock::now();
-  const auto wait_timeout = std::chrono::duration<double>(hardware_init_timeout);
+  RCLCPP_WARN(
+  this->dataPtr->node_->get_logger(),
+  "Waiting RM to load and initialize hardware...");
+
+  auto last_warn = std::chrono::steady_clock::now();
+
   while (!this->dataPtr->controller_manager_->is_resource_manager_initialized()) {
-    if (!rclcpp::ok()) {
-      RCLCPP_ERROR(
+    auto now = std::chrono::steady_clock::now();
+    if (now - last_warn > std::chrono::seconds(2)) {
+      RCLCPP_WARN(
         this->dataPtr->node_->get_logger(),
-        "ROS was shut down while waiting RM to load and initialize hardware.");
-      this->dataPtr->RemoveControllerManager();
-      return;
+        "Waiting RM to load and initialize hardware...");
+      last_warn = now;
     }
-    const auto waited = std::chrono::steady_clock::now() - wait_start;
-    if (hardware_init_timeout > 0.0 && waited >= wait_timeout) {
-      RCLCPP_ERROR(
-        this->dataPtr->node_->get_logger(),
-        "Timed out after %.1f s waiting RM to load and initialize hardware. "
-        "Is robot_description being published? Failed to initialize.",
-        hardware_init_timeout);
-      this->dataPtr->RemoveControllerManager();
-      return;
-    }
-    RCLCPP_WARN(
-      this->dataPtr->node_->get_logger(),
-      "Waiting RM to load and initialize hardware...");
-    auto sleep_time = std::chrono::duration<double>(std::chrono::milliseconds(2000));
-    if (hardware_init_timeout > 0.0) {
-      sleep_time = std::min(
-        sleep_time,
-        std::chrono::duration_cast<std::chrono::duration<double>>(wait_timeout - waited));
-    }
-    std::this_thread::sleep_for(sleep_time);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
 }
 
