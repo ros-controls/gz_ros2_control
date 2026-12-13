@@ -116,7 +116,7 @@
     </inertial>
   </link>
 
-  <joint name="steering_joint" type="continuous">
+  <joint name="steering_joint" type="revolute">
     <origin xyz="0.9 0 -0.2" rpy="0 0 0" />
     <parent link="chassis" />
     <child link="steering_link" />
