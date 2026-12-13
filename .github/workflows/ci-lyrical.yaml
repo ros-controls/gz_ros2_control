@@ -4,11 +4,19 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [ lyrical ]
+    paths-ignore: [ '.pre-commit-config.yaml' ]
   push:
     branches: [ lyrical ]
   schedule:
     # Run every morning to detect flakiness and broken dependencies
     - cron: '03 5 * * MON-FRI'
+
+concurrency:
+  # PR runs share a group per PR, so a new push cancels the superseded run.
+  # All other runs (push, schedule, manual) get a unique group: a group holds only one
+  # pending run, so sharing one would silently drop queued branch/scheduled runs.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -31,7 +39,7 @@ jobs:
     container:
       image: ghcr.io/ros-controls/ros:${{ matrix.ros-distro }}-ubuntu${{ matrix.ros-repo-packages }}
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
     - name: Checkout ros2_control framework for semi-binary builds
       if: ${{ matrix.upstream-repos != '' }}
       run: vcs import --input ${{ matrix.upstream-repos }}

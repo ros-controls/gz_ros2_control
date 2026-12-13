@@ -4,11 +4,19 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [ jazzy ]
+    paths-ignore: [ '.pre-commit-config.yaml' ]
   push:
     branches: [ jazzy ]
   schedule:
     # Run every morning to detect flakiness and broken dependencies
     - cron: '03 4 * * MON-FRI'
+
+concurrency:
+  # PR runs share a group per PR, so a new push cancels the superseded run.
+  # All other runs (push, schedule, manual) get a unique group: a group holds only one
+  # pending run, so sharing one would silently drop queued branch/scheduled runs.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -30,10 +38,10 @@ jobs:
     steps:
     - name: Checkout code
       if: github.event_name != 'schedule'
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
     - name: Checkout code for scheduled workflow
       if: github.event_name == 'schedule'
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         ref: jazzy
     - name: Checkout ros2_control framework for semi-binary builds
