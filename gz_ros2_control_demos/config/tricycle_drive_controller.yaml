@@ -43,6 +43,3 @@ tricycle_controller:
 
     # cmd_vel input
     reference_timeout: 0.5 # In seconds. Timeout to stop if no cmd_vel is received
-
-    # debug
-    publish_limited_velocity: true
