@@ -166,6 +166,7 @@ void GazeboSimROS2ControlPlugin::Configure(
   const std::string & controllerManagerNodeName = config->controller_manager_name;
   const std::string & ns = config->ns;
   const double hardware_init_timeout = config->hardware_init_timeout;
+  (void)hardware_init_timeout;
 
   std::vector<std::string> arguments = detail::BuildRosArguments(*config);
 
