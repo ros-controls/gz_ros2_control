@@ -121,6 +121,7 @@ bool GZResourceManager::load_and_initialize_components(
     component_params.executor = params.executor;
     component_params.clock = params.clock;
     component_params.logger = params.logger;
+    component_params.node_namespace = params.node_namespace;
     // initialize hardware
     import_component(std::move(gzSimSystem), component_params);
   }
