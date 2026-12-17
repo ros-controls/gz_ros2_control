@@ -1,0 +1,46 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 1000  # Hz
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+joint_trajectory_controller:
+  ros__parameters:
+    type: joint_trajectory_controller/JointTrajectoryController
+    joints:
+      - slider_to_cart
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity
+
+battery_state_broadcaster:
+  ros__parameters:
+    type: battery_state_broadcaster/BatteryStateBroadcaster
+    batteries:
+      - battery
+    interfaces:
+      battery:
+        battery_current: true
+        battery_charge: true
+        battery_percentage: true
+        battery_power_supply_status: true
+    battery:
+      capacity: 0.1
+      design_capacity: 0.1
+
+gpio_command_controller:
+  ros__parameters:
+    type: gpio_controllers/GpioCommandController
+    gpios:
+      - battery
+    command_interfaces:
+      battery:
+        interfaces:
+          - battery_charge
+    state_interfaces:
+      battery:
+        interfaces:
+          - battery_charge

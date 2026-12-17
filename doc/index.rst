@@ -183,6 +183,7 @@ Using a simulated battery
 *gz_ros2_control* can simulate a battery. Add a ``<gpio>`` with the parameter ``type`` set to ``battery`` to the ``<ros2_control>`` tag.
 The battery model and its parameter names follow the Gazebo `LinearBatteryPlugin <https://gazebosim.org/api/sim/8/battery.html>`__.
 The Gazebo plugin is not used, the battery is simulated in the hardware component.
+The interface names match the `battery_state_broadcaster <https://control.ros.org/rolling/doc/ros2_controllers/battery_state_broadcaster/doc/userdoc.html>`__, which publishes them as ``sensor_msgs/msg/BatteryState``.
 
 .. code-block:: xml
 
@@ -196,11 +197,12 @@ The Gazebo plugin is not used, the battery is simulated in the hardware componen
       <param name="initial_charge">8.0</param>
       <param name="resistance">0.05</param>
       <param name="power_load">20.0</param>
-      <state_interface name="voltage"/>
-      <state_interface name="current"/>
-      <state_interface name="charge"/>
-      <state_interface name="percentage"/>
-      <command_interface name="charge"/>
+      <state_interface name="battery_voltage"/>
+      <state_interface name="battery_current"/>
+      <state_interface name="battery_charge"/>
+      <state_interface name="battery_percentage"/>
+      <state_interface name="battery_power_supply_status"/>
+      <command_interface name="battery_charge"/>
     </gpio>
   </ros2_control>
 
@@ -212,24 +214,26 @@ Parameters:
 * ``initial_charge`` (default ``capacity``): charge at start in Ah.
 * ``resistance`` (default ``0.0``): internal resistance in Ohm.
 * ``power_load`` (default ``0.0``): constant power load in W. A negative value charges the battery.
-* ``include_joint_power`` (default ``true``): if true, the mechanical power of all joints, ``|effort * velocity|``, also drains the battery.
-  The full joint power drains each battery with this parameter set. With several batteries, set it to ``true`` only for the battery that supplies the joints.
+* ``include_joint_power`` (default ``true``): if true, the battery supplies the joints. The mechanical power of all joints, ``|effort * velocity|``, is split evenly between the batteries that supply the joints.
 
 State interfaces:
 
-* ``voltage``: terminal voltage in V, ``0`` when the battery is empty.
-* ``current``: current in A, positive when the battery discharges.
-* ``charge``: charge in Ah.
-* ``percentage``: charge divided by capacity, from ``0`` to ``1``.
+* ``battery_voltage``: terminal voltage in V, ``0`` when the battery is empty.
+* ``battery_current``: current in A, positive when the battery discharges.
+* ``battery_charge``: charge in Ah.
+* ``battery_percentage``: charge in percent of the capacity, from ``0`` to ``100``.
+* ``battery_power_supply_status``: ``POWER_SUPPLY_STATUS_*`` value of ``sensor_msgs/msg/BatteryState``: charging, discharging, not charging or full.
 
 Command interfaces:
 
-* ``charge``: sets the charge in Ah, limited to the capacity. Each value is applied once, then the command is reset to NaN and the battery continues to drain.
+* ``battery_charge``: sets the charge in Ah, limited to the capacity. Each value is applied once, then the command is reset to NaN and the battery continues to drain.
   To keep the charge constant, a controller must write the value in every cycle.
   Use this interface to test the behavior of the robot at a specific charge.
 
 All interfaces are optional. The battery does not stop the joints when it is empty.
 The battery does not change during the first control cycle after the robot is spawned.
+
+See ``cart_example_battery.launch.py`` in *gz_ros2_control_demos* for an example.
 
 Add the gz_ros2_control plugin
 ==========================================
@@ -524,6 +528,29 @@ This uses the effort command interface for the cart's degree of freedom on the r
 
   ros2 launch gz_ros2_control_demos pendulum_example_position.launch.py
   ros2 run gz_ros2_control_demos example_position
+
+Battery
+-----------------------------------------------------------
+
+The following example shows the cart with a simulated battery:
+
+.. code-block:: shell
+
+  ros2 launch gz_ros2_control_demos cart_example_battery.launch.py
+
+The ``battery_state_broadcaster`` publishes the battery state. A constant load of 20 W empties the battery in about 3 minutes, and the motion of the cart drains it more:
+
+.. code-block:: shell
+
+  ros2 topic echo /battery_state_broadcaster/battery_state
+  ros2 run gz_ros2_control_demos example_position
+
+Set the charge to 0.02 Ah with the ``gpio_command_controller``:
+
+.. code-block:: shell
+
+  ros2 topic pub --once /gpio_command_controller/commands control_msgs/msg/DynamicInterfaceGroupValues \
+    "{interface_groups: [battery], interface_values: [{interface_names: [battery_charge], values: [0.02]}]}"
 
 Notes on the command interface
 ==============================

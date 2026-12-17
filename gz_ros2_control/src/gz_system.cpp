@@ -228,7 +228,8 @@ struct BatteryData
   /// \brief Constant power load in W, a negative value charges the battery
   double power_load{0.0};
 
-  /// \brief If true, the mechanical power of the joints drains the battery
+  /// \brief If true, the battery supplies the joints and shares their mechanical power evenly
+  /// with the other batteries that supply the joints
   bool include_joint_power{true};
 
   /// \brief Charge in Ah
@@ -244,6 +245,7 @@ struct BatteryData
   hardware_interface::StateInterface::SharedPtr current_state;
   hardware_interface::StateInterface::SharedPtr charge_state;
   hardware_interface::StateInterface::SharedPtr percentage_state;
+  hardware_interface::StateInterface::SharedPtr power_supply_status_state;
 
   /// \brief Command interface to set the charge in Ah. Each value is applied once, NaN is ignored.
   hardware_interface::CommandInterface::SharedPtr charge_command;
@@ -252,6 +254,9 @@ struct BatteryData
   /// \param[in] power total power drawn from the battery in W
   /// \param[in] dt period in s
   void update(double power, double dt);
+
+  /// \brief Power supply status as in sensor_msgs/msg/BatteryState
+  double power_supply_status() const;
 
   /// \brief Write the battery values to the state interfaces
   void update_state_interfaces() const;
@@ -276,6 +281,22 @@ void BatteryData::update(double power, double dt)
   voltage = charge > 0.0 ? std::max(ocv - resistance * current, 0.0) : 0.0;
 }
 
+double BatteryData::power_supply_status() const
+{
+  // Values of POWER_SUPPLY_STATUS_* in sensor_msgs/msg/BatteryState
+  constexpr double kCharging = 1.0;
+  constexpr double kDischarging = 2.0;
+  constexpr double kNotCharging = 3.0;
+  constexpr double kFull = 4.0;
+  if (charge >= capacity) {
+    return kFull;
+  }
+  if (current < 0.0) {
+    return kCharging;
+  }
+  return current > 0.0 ? kDischarging : kNotCharging;
+}
+
 void BatteryData::update_state_interfaces() const
 {
   if (voltage_state) {
@@ -288,7 +309,10 @@ void BatteryData::update_state_interfaces() const
     (void)charge_state->set_value(charge, true);
   }
   if (percentage_state) {
-    (void)percentage_state->set_value(charge / capacity, true);
+    (void)percentage_state->set_value(100.0 * charge / capacity, true);
+  }
+  if (power_supply_status_state) {
+    (void)power_supply_status_state->set_value(power_supply_status(), true);
   }
 }
 
@@ -699,14 +723,16 @@ bool GazeboSimSystem::registerBatteries(
     for (const auto & state_interface : gpio.state_interfaces) {
       auto si = std::make_shared<hardware_interface::StateInterface>(
         gpio.name, state_interface.name);
-      if (state_interface.name == "voltage") {
+      if (state_interface.name == "battery_voltage") {
         battery.voltage_state = si;
-      } else if (state_interface.name == "current") {
+      } else if (state_interface.name == "battery_current") {
         battery.current_state = si;
-      } else if (state_interface.name == "charge") {
+      } else if (state_interface.name == "battery_charge") {
         battery.charge_state = si;
-      } else if (state_interface.name == "percentage") {
+      } else if (state_interface.name == "battery_percentage") {
         battery.percentage_state = si;
+      } else if (state_interface.name == "battery_power_supply_status") {
+        battery.power_supply_status_state = si;
       } else {
         RCLCPP_ERROR_STREAM(
           this->nh_->get_logger(),
@@ -720,7 +746,7 @@ bool GazeboSimSystem::registerBatteries(
 
     RCLCPP_INFO_STREAM(this->nh_->get_logger(), "\tCommand:");
     for (const auto & command_interface : gpio.command_interfaces) {
-      if (command_interface.name != "charge") {
+      if (command_interface.name != "battery_charge") {
         RCLCPP_ERROR_STREAM(
           this->nh_->get_logger(),
           "Battery '" << gpio.name << "' has unknown command interface '" <<
@@ -1000,6 +1026,13 @@ hardware_interface::return_type GazeboSimSystem::read(
     // spawn of the robot. Skip also periods that are not positive, e.g., after a world reset.
     const bool integrate = this->dataPtr->batteries_started_ && period.seconds() > 0.0;
     this->dataPtr->batteries_started_ = true;
+    // The batteries that supply the joints share the joint power evenly
+    const auto supplying_batteries = std::count_if(
+      this->dataPtr->batteries_.begin(), this->dataPtr->batteries_.end(),
+      [](const BatteryData & battery) {return battery.include_joint_power;});
+    if (supplying_batteries > 0) {
+      joint_power /= static_cast<double>(supplying_batteries);
+    }
     for (auto & battery : this->dataPtr->batteries_) {
       if (integrate) {
         battery.update(
