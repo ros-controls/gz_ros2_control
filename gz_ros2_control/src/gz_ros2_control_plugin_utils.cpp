@@ -133,10 +133,13 @@ rclcpp::Node::SharedPtr CreatePluginNode(
   const rclcpp::Logger & logger)
 {
   // Carry the plugin's ROS arguments on the node itself so an already-initialized
-  // context cannot leave the <parameters> YAML unseen (see #962).
+  // context cannot leave the <parameters> YAML unseen (see #962), and ignore the
+  // context's global arguments so another plugin's parameters/remappings cannot
+  // leak into this node.
   try {
     rclcpp::NodeOptions node_options;
     node_options.arguments(arguments);
+    node_options.use_global_arguments(false);
     return rclcpp::Node::make_shared(name, ns, node_options);
   } catch (const std::exception & ex) {
     RCLCPP_ERROR(logger, "Failed to create gz_ros2_control node: %s", ex.what());
