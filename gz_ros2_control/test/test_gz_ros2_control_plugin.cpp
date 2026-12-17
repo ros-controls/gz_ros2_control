@@ -394,6 +394,11 @@ TEST(NodeParameterLoading, ParametersFileOverridesReachNode)
   const std::string param_file =
     (std::filesystem::temp_directory_path() /
     "test_gz_ros2_control_plugin_parameters.yaml").string();
+  // Parameters file of the plugin that initialized the context first: its
+  // hold_joints value must not leak into this plugin's node
+  const std::string global_param_file =
+    (std::filesystem::temp_directory_path() /
+    "test_gz_ros2_control_plugin_global_parameters.yaml").string();
   ScopedRclContext scoped_context(param_file);
   {
     std::ofstream out(param_file);
@@ -401,6 +406,13 @@ TEST(NodeParameterLoading, ParametersFileOverridesReachNode)
     out << "/**:\n"
       "  ros__parameters:\n"
       "    position_proportional_gain: 0.5\n";
+  }
+  {
+    std::ofstream out(global_param_file);
+    ASSERT_TRUE(out.is_open());
+    out << "/**:\n"
+      "  ros__parameters:\n"
+      "    hold_joints: false\n";
   }
 
   // The SDF gain (2.5) differs from both the compiled-in default (0.1) and
@@ -411,13 +423,19 @@ TEST(NodeParameterLoading, ParametersFileOverridesReachNode)
   ASSERT_TRUE(config.has_value());
   const auto arguments = BuildRosArguments(*config);
 
-  // Simulate the context already being initialized without the plugin's
-  // arguments, as happens when another plugin initializes it first
-  const char * context_argv[] = {"test_gz_ros2_control_plugin"};
-  rclcpp::init(1, context_argv);
+  // Simulate the context already being initialized with another plugin's
+  // arguments, as happens when that plugin initializes it first
+  const std::string context_argv_storage[] = {
+    "test_gz_ros2_control_plugin", "--ros-args", "--params-file", global_param_file};
+  const char * context_argv[] = {
+    context_argv_storage[0].c_str(), context_argv_storage[1].c_str(),
+    context_argv_storage[2].c_str(), context_argv_storage[3].c_str()};
+  rclcpp::init(4, context_argv);
   scoped_context.MarkInitialized();
+  std::remove(global_param_file.c_str());
 
   double loaded_gain = 0.0;
+  bool loaded_hold_joints = false;
   {
     // The node creation used by Configure itself
     auto node = CreatePluginNode(
@@ -428,6 +446,8 @@ TEST(NodeParameterLoading, ParametersFileOverridesReachNode)
       "position_proportional_gain",
       rclcpp::ParameterValue(config->position_proportional_gain));
     loaded_gain = node->get_parameter("position_proportional_gain").as_double();
+    node->declare_parameter("hold_joints", rclcpp::ParameterValue(true));
+    loaded_hold_joints = node->get_parameter("hold_joints").as_bool();
   }
 
   // scoped_context shuts the context down and removes the parameters file,
@@ -435,6 +455,9 @@ TEST(NodeParameterLoading, ParametersFileOverridesReachNode)
   // The parameters file wins over the SDF value because the arguments are
   // carried on the node; without them the SDF value would silently win
   EXPECT_DOUBLE_EQ(loaded_gain, 0.5);
+  // The first plugin's hold_joints=false stays in the context's global
+  // arguments and does not leak into this node, so the declared default wins
+  EXPECT_TRUE(loaded_hold_joints);
 }
 
 TEST(ShouldUpdate, ComparesElapsedTimeWithControlPeriod)
