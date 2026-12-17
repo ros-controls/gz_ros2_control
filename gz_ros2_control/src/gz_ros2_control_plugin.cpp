@@ -45,7 +45,17 @@
 
 namespace gz_ros2_control
 {
-class GZResourceManager : public hardware_interface::ResourceManager
+/// \brief Holds the loader of the GazeboSimSystemInterface plugins. GZResourceManager derives
+/// from it before ResourceManager, so the loader is destroyed after ResourceManager has destroyed
+/// the plugin instances it owns.
+struct GZSystemLoaderHolder
+{
+  /// \brief Interface loader
+  pluginlib::ClassLoader<gz_ros2_control::GazeboSimSystemInterface> gz_system_loader_{
+    "gz_ros2_control", "gz_ros2_control::GazeboSimSystemInterface"};
+};
+
+class GZResourceManager : private GZSystemLoaderHolder, public hardware_interface::ResourceManager
 {
 public:
   GZResourceManager(
@@ -54,7 +64,6 @@ public:
     std::map<std::string, sim::Entity> enabledJoints)
   : hardware_interface::ResourceManager(
       node->get_node_clock_interface(), node->get_node_logging_interface()),
-    gz_system_loader_("gz_ros2_control", "gz_ros2_control::GazeboSimSystemInterface"),
     logger_(node->get_logger().get_child("GZResourceManager"))
   {
     node_ = node;
@@ -127,9 +136,6 @@ private:
   std::shared_ptr<rclcpp::Node> node_;
   sim::EntityComponentManager * ecm_;
   std::map<std::string, sim::Entity> enabledJoints_;
-
-  /// \brief Interface loader
-  pluginlib::ClassLoader<gz_ros2_control::GazeboSimSystemInterface> gz_system_loader_;
 
   rclcpp::Logger logger_;
 };
