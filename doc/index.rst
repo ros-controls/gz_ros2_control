@@ -177,6 +177,58 @@ It is important to add this as ``reference`` sensor in the ``<gazebo>`` tag in y
     </sensor>
   </gazebo>
 
+Using a simulated battery
+-----------------------------------------------------------
+
+*gz_ros2_control* can simulate a battery. Add a ``<gpio>`` with the parameter ``type`` set to ``battery`` to the ``<ros2_control>`` tag.
+The battery model and its parameter names follow the Gazebo `LinearBatteryPlugin <https://gazebosim.org/api/sim/8/battery.html>`__.
+The Gazebo plugin is not used, the battery is simulated in the hardware component.
+
+.. code-block:: xml
+
+  <ros2_control name="GazeboSimSystem" type="system">
+    ...
+    <gpio name="battery">
+      <param name="type">battery</param>
+      <param name="open_circuit_voltage_constant_coef">22.0</param>
+      <param name="open_circuit_voltage_linear_coef">3.0</param>
+      <param name="capacity">10.0</param>
+      <param name="initial_charge">8.0</param>
+      <param name="resistance">0.05</param>
+      <param name="power_load">20.0</param>
+      <state_interface name="voltage"/>
+      <state_interface name="current"/>
+      <state_interface name="charge"/>
+      <state_interface name="percentage"/>
+      <command_interface name="charge"/>
+    </gpio>
+  </ros2_control>
+
+Parameters:
+
+* ``open_circuit_voltage_constant_coef`` (required): open-circuit voltage of the empty battery in V.
+* ``open_circuit_voltage_linear_coef`` (default ``0.0``): open-circuit voltage change from empty to full charge in V.
+* ``capacity`` (required): capacity in Ah.
+* ``initial_charge`` (default ``capacity``): charge at start in Ah.
+* ``resistance`` (default ``0.0``): internal resistance in Ohm.
+* ``power_load`` (default ``0.0``): constant power load in W. A negative value charges the battery.
+* ``include_joint_power`` (default ``true``): if true, the mechanical power of all joints, ``|effort * velocity|``, also drains the battery.
+
+State interfaces:
+
+* ``voltage``: terminal voltage in V, ``0`` when the battery is empty.
+* ``current``: current in A, positive when the battery discharges.
+* ``charge``: charge in Ah.
+* ``percentage``: charge divided by capacity, from ``0`` to ``1``.
+
+Command interfaces:
+
+* ``charge``: sets the charge in Ah, limited to the capacity. Each value is applied once, then the command is reset to NaN and the battery continues to drain.
+  To keep the charge constant, a controller must write the value in every cycle.
+  Use this interface to test the behavior of the robot at a specific charge.
+
+All interfaces are optional. The battery does not stop the joints when it is empty.
+
 Add the gz_ros2_control plugin
 ==========================================
 
