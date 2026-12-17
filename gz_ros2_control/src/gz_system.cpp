@@ -17,7 +17,9 @@
 #include <gz/msgs/imu.pb.h>
 #include <gz/msgs/wrench.pb.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <map>
@@ -204,6 +206,92 @@ void ImuData::OnIMU(const gz::msgs::IMU & _msg)
   }
 }
 
+/// \brief Battery with a linear open-circuit voltage, simulated in the hardware component.
+/// The model and the parameter names follow the Gazebo LinearBatteryPlugin.
+struct BatteryData
+{
+  /// \brief Name of the GPIO that declares the battery
+  std::string name;
+
+  /// \brief Open-circuit voltage at zero charge in V
+  double open_circuit_voltage_constant_coef{0.0};
+
+  /// \brief Open-circuit voltage change from zero to full charge in V
+  double open_circuit_voltage_linear_coef{0.0};
+
+  /// \brief Capacity in Ah
+  double capacity{0.0};
+
+  /// \brief Internal resistance in Ohm
+  double resistance{0.0};
+
+  /// \brief Constant power load in W, a negative value charges the battery
+  double power_load{0.0};
+
+  /// \brief If true, the mechanical power of the joints drains the battery
+  bool include_joint_power{true};
+
+  /// \brief Charge in Ah
+  double charge{0.0};
+
+  /// \brief Terminal voltage in V
+  double voltage{0.0};
+
+  /// \brief Current in A, positive when the battery discharges
+  double current{0.0};
+
+  hardware_interface::StateInterface::SharedPtr voltage_state;
+  hardware_interface::StateInterface::SharedPtr current_state;
+  hardware_interface::StateInterface::SharedPtr charge_state;
+  hardware_interface::StateInterface::SharedPtr percentage_state;
+
+  /// \brief Command interface to set the charge in Ah. Each value is applied once, NaN is ignored.
+  hardware_interface::CommandInterface::SharedPtr charge_command;
+
+  /// \brief Integrate the charge over one period
+  /// \param[in] power total power drawn from the battery in W
+  /// \param[in] dt period in s
+  void update(double power, double dt);
+
+  /// \brief Write the battery values to the state interfaces
+  void update_state_interfaces() const;
+};
+
+void BatteryData::update(double power, double dt)
+{
+  const double ocv =
+    open_circuit_voltage_constant_coef + open_circuit_voltage_linear_coef * charge / capacity;
+  current = 0.0;
+  if (ocv > 0.0 && (charge > 0.0 || power < 0.0)) {
+    if (resistance > 0.0) {
+      // Solve power = (ocv - resistance * current) * current. Above the maximum power the
+      // discriminant is negative and the battery delivers the maximum power.
+      const double discriminant = ocv * ocv - 4.0 * resistance * power;
+      current = (ocv - std::sqrt(std::max(discriminant, 0.0))) / (2.0 * resistance);
+    } else {
+      current = power / ocv;
+    }
+  }
+  charge = std::clamp(charge - current * dt / 3600.0, 0.0, capacity);
+  voltage = charge > 0.0 ? std::max(ocv - resistance * current, 0.0) : 0.0;
+}
+
+void BatteryData::update_state_interfaces() const
+{
+  if (voltage_state) {
+    (void)voltage_state->set_value(voltage, true);
+  }
+  if (current_state) {
+    (void)current_state->set_value(current, true);
+  }
+  if (charge_state) {
+    (void)charge_state->set_value(charge, true);
+  }
+  if (percentage_state) {
+    (void)percentage_state->set_value(charge / capacity, true);
+  }
+}
+
 class gz_ros2_control::GazeboSimSystemPrivate
 {
 public:
@@ -222,6 +310,12 @@ public:
 
   /// \brief vector with the force torque sensors.
   std::vector<std::shared_ptr<ForceTorqueData>> ft_sensors_;
+
+  /// \brief vector with the simulated batteries.
+  std::vector<BatteryData> batteries_;
+
+  /// \brief false until the first read(), whose period starts at simulation time 0
+  bool batteries_started_{false};
 
   /// \brief state interfaces that will be exported to the Resource Manager
   std::vector<hardware_interface::StateInterface::SharedPtr> state_interfaces_;
@@ -513,6 +607,135 @@ bool GazeboSimSystem::initSim(
 
   registerSensors(hardware_info);
 
+  return registerBatteries(hardware_info);
+}
+
+bool GazeboSimSystem::registerBatteries(
+  const hardware_interface::HardwareInfo & hardware_info)
+{
+  for (const auto & gpio : hardware_info.gpios) {
+    const auto type_it = gpio.parameters.find("type");
+    if (type_it == gpio.parameters.end() || type_it->second != "battery") {
+      continue;
+    }
+    RCLCPP_INFO_STREAM(this->nh_->get_logger(), "Loading battery: " << gpio.name);
+
+    BatteryData battery;
+    battery.name = gpio.name;
+
+    // Return false if the parameter is required and missing, or not a number
+    auto read_parameter = [this, &gpio](const std::string & name, double & value, bool required) {
+        const auto it = gpio.parameters.find(name);
+        if (it == gpio.parameters.end()) {
+          if (required) {
+            RCLCPP_ERROR_STREAM(
+              this->nh_->get_logger(),
+              "Battery '" << gpio.name << "' has no parameter '" << name << "'.");
+          }
+          return !required;
+        }
+        try {
+          value = hardware_interface::stod(it->second);
+        } catch (const std::invalid_argument &) {
+          RCLCPP_ERROR_STREAM(
+            this->nh_->get_logger(),
+            "Battery '" << gpio.name << "' parameter '" << name << "' is not a number: '" <<
+              it->second << "'.");
+          return false;
+        }
+        return true;
+      };
+
+    const auto include_it = gpio.parameters.find("include_joint_power");
+    if (include_it != gpio.parameters.end()) {
+      try {
+        battery.include_joint_power = hardware_interface::parse_bool(include_it->second);
+      } catch (const std::invalid_argument &) {
+        RCLCPP_ERROR_STREAM(
+          this->nh_->get_logger(),
+          "Battery '" << gpio.name << "' parameter 'include_joint_power' is not 'true' or "
+            "'false': '" << include_it->second << "'.");
+        return false;
+      }
+    }
+
+    if (!read_parameter(
+        "open_circuit_voltage_constant_coef", battery.open_circuit_voltage_constant_coef, true) ||
+      !read_parameter(
+        "open_circuit_voltage_linear_coef", battery.open_circuit_voltage_linear_coef, false) ||
+      !read_parameter("capacity", battery.capacity, true) ||
+      !read_parameter("resistance", battery.resistance, false) ||
+      !read_parameter("power_load", battery.power_load, false))
+    {
+      return false;
+    }
+    battery.charge = battery.capacity;
+    if (!read_parameter("initial_charge", battery.charge, false)) {
+      return false;
+    }
+
+    if (!(battery.capacity > 0.0)) {
+      RCLCPP_ERROR_STREAM(
+        this->nh_->get_logger(), "Battery '" << gpio.name << "' capacity must be positive.");
+      return false;
+    }
+    if (!(battery.resistance >= 0.0)) {
+      RCLCPP_ERROR_STREAM(
+        this->nh_->get_logger(), "Battery '" << gpio.name << "' resistance must not be negative.");
+      return false;
+    }
+    if (!(battery.charge >= 0.0 && battery.charge <= battery.capacity)) {
+      RCLCPP_ERROR_STREAM(
+        this->nh_->get_logger(),
+        "Battery '" << gpio.name << "' initial_charge must be between 0 and the capacity.");
+      return false;
+    }
+    battery.voltage = battery.charge > 0.0 ?
+      battery.open_circuit_voltage_constant_coef +
+      battery.open_circuit_voltage_linear_coef * battery.charge / battery.capacity :
+      0.0;
+
+    RCLCPP_INFO_STREAM(this->nh_->get_logger(), "\tState:");
+    for (const auto & state_interface : gpio.state_interfaces) {
+      auto si = std::make_shared<hardware_interface::StateInterface>(
+        gpio.name, state_interface.name);
+      if (state_interface.name == "voltage") {
+        battery.voltage_state = si;
+      } else if (state_interface.name == "current") {
+        battery.current_state = si;
+      } else if (state_interface.name == "charge") {
+        battery.charge_state = si;
+      } else if (state_interface.name == "percentage") {
+        battery.percentage_state = si;
+      } else {
+        RCLCPP_ERROR_STREAM(
+          this->nh_->get_logger(),
+          "Battery '" << gpio.name << "' has unknown state interface '" <<
+            state_interface.name << "', skipping.");
+        continue;
+      }
+      RCLCPP_INFO_STREAM(this->nh_->get_logger(), "\t\t " << state_interface.name);
+      this->dataPtr->state_interfaces_.push_back(si);
+    }
+
+    RCLCPP_INFO_STREAM(this->nh_->get_logger(), "\tCommand:");
+    for (const auto & command_interface : gpio.command_interfaces) {
+      if (command_interface.name != "charge") {
+        RCLCPP_ERROR_STREAM(
+          this->nh_->get_logger(),
+          "Battery '" << gpio.name << "' has unknown command interface '" <<
+            command_interface.name << "', skipping.");
+        continue;
+      }
+      RCLCPP_INFO_STREAM(this->nh_->get_logger(), "\t\t " << command_interface.name);
+      battery.charge_command = std::make_shared<hardware_interface::CommandInterface>(
+        gpio.name, command_interface.name);
+      this->dataPtr->command_interfaces_.push_back(battery.charge_command);
+    }
+
+    battery.update_state_interfaces();
+    this->dataPtr->batteries_.push_back(battery);
+  }
   return true;
 }
 
@@ -708,7 +931,7 @@ CallbackReturn GazeboSimSystem::on_deactivate(const rclcpp_lifecycle::State & pr
 
 hardware_interface::return_type GazeboSimSystem::read(
   const rclcpp::Time & /*time*/,
-  const rclcpp::Duration & /*period*/)
+  const rclcpp::Duration & period)
 {
   for (unsigned int i = 0; i < this->dataPtr->joints_.size(); ++i) {
     if (this->dataPtr->joints_[i].sim_joint == sim::kNullEntity) {
@@ -761,6 +984,29 @@ hardware_interface::return_type GazeboSimSystem::read(
     this->dataPtr->joints_[i].effort.state_value = effort;
     if (this->dataPtr->joints_[i].effort.state) {
       (void)this->dataPtr->joints_[i].effort.state->set_value(effort, true);
+    }
+  }
+
+  if (!this->dataPtr->batteries_.empty()) {
+    // Mechanical power of all joints, without energy recovery
+    double joint_power = 0.0;
+    for (const auto & joint : this->dataPtr->joints_) {
+      const double power = joint.effort.state_value * joint.velocity.state_value;
+      if (joint.sim_joint != sim::kNullEntity && std::isfinite(power)) {
+        joint_power += std::abs(power);
+      }
+    }
+    // Skip the first period, it is the time since the start of the simulation and not since the
+    // spawn of the robot. Skip also periods that are not positive, e.g., after a world reset.
+    const bool integrate = this->dataPtr->batteries_started_ && period.seconds() > 0.0;
+    this->dataPtr->batteries_started_ = true;
+    for (auto & battery : this->dataPtr->batteries_) {
+      if (integrate) {
+        battery.update(
+          battery.power_load + (battery.include_joint_power ? joint_power : 0.0),
+          period.seconds());
+      }
+      battery.update_state_interfaces();
     }
   }
 
@@ -907,6 +1153,17 @@ hardware_interface::return_type GazeboSimSystem::write(
       } else if (!vel->Data().empty()) {
         vel->Data()[0] = target_vel;
       }
+    }
+  }
+
+  for (auto & battery : this->dataPtr->batteries_) {
+    double charge_cmd = std::numeric_limits<double>::quiet_NaN();
+    if (battery.charge_command && battery.charge_command->get_value(charge_cmd, true) &&
+      std::isfinite(charge_cmd))
+    {
+      battery.charge = std::clamp(charge_cmd, 0.0, battery.capacity);
+      // Apply each command once, the charge changes again from the next period
+      (void)battery.charge_command->set_value(std::numeric_limits<double>::quiet_NaN(), true);
     }
   }
 

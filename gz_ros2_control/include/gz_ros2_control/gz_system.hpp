@@ -95,6 +95,12 @@ private:
   void registerSensors(
     const hardware_interface::HardwareInfo & hardware_info);
 
+  /// \brief Register the simulated batteries, which are GPIOs with the parameter type "battery"
+  /// \param[in] hardware_info hardware information with the battery parameters
+  /// \return false if a battery parameter is invalid
+  bool registerBatteries(
+    const hardware_interface::HardwareInfo & hardware_info);
+
   /// \brief Private data class
   std::unique_ptr<GazeboSimSystemPrivate> dataPtr;
 };

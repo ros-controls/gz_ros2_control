@@ -23,6 +23,8 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <gz/sim/EntityComponentManager.hh>
@@ -94,6 +96,37 @@ hardware_interface::ComponentInfo make_sensor(
     sensor.state_interfaces.push_back(make_interface(state_interface));
   }
   return sensor;
+}
+
+hardware_interface::ComponentInfo make_battery(
+  const std::unordered_map<std::string, std::string> & parameters,
+  const std::vector<std::string> & command_interfaces = {"charge"})
+{
+  hardware_interface::ComponentInfo battery;
+  battery.name = "battery";
+  battery.type = "gpio";
+  battery.parameters = parameters;
+  battery.parameters["type"] = "battery";
+  for (const auto & state_interface : {"voltage", "current", "charge", "percentage"}) {
+    battery.state_interfaces.push_back(make_interface(state_interface));
+  }
+  for (const auto & command_interface : command_interfaces) {
+    battery.command_interfaces.push_back(make_interface(command_interface));
+  }
+  return battery;
+}
+
+// 12 V when empty, 13 V when full, 2 Ah, half charged
+const std::unordered_map<std::string, std::string> kBatteryParameters = {
+  {"open_circuit_voltage_constant_coef", "12.0"},
+  {"open_circuit_voltage_linear_coef", "1.0"},
+  {"capacity", "2.0"},
+  {"initial_charge", "1.0"}};
+
+// Charge used in one read() period of 10 ms in Ah
+double charge_used(double current)
+{
+  return current * 0.01 / 3600.0;
 }
 
 const std::vector<std::string> kImuInterfaces = {
@@ -248,6 +281,12 @@ protected:
     ASSERT_EQ(
       system_.read(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration(0, 10000000)),
       hardware_interface::return_type::OK);
+  }
+
+  /// \brief The first read() does not integrate the battery, see FirstReadDoesNotDrainBattery
+  void start_batteries()
+  {
+    read();
   }
 
   void write()
@@ -631,6 +670,278 @@ TEST_F(TestGazeboSimSystem, SensorMissingInSimulationExportsNoInterfaces)
 
   EXPECT_EQ(state_interfaces_.size(), 3u);
   read();
+}
+
+TEST_F(TestGazeboSimSystem, BatteryExportsInterfacesWithInitialState)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  info_.gpios = {make_battery(kBatteryParameters)};
+  ASSERT_TRUE(init_system());
+
+  // 3 joint state interfaces and 4 battery state interfaces
+  EXPECT_EQ(state_interfaces_.size(), 7u);
+  ASSERT_EQ(command_interfaces_.size(), 1u);
+  EXPECT_EQ(command_interfaces_[0]->get_name(), "battery/charge");
+
+  EXPECT_DOUBLE_EQ(state_value("battery/voltage"), 12.5);
+  EXPECT_DOUBLE_EQ(state_value("battery/current"), 0.0);
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 1.0);
+  EXPECT_DOUBLE_EQ(state_value("battery/percentage"), 0.5);
+}
+
+TEST_F(TestGazeboSimSystem, BatteryStartsFullWithoutInitialCharge)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto parameters = kBatteryParameters;
+  parameters.erase("initial_charge");
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 2.0);
+  EXPECT_DOUBLE_EQ(state_value("battery/voltage"), 13.0);
+}
+
+TEST_F(TestGazeboSimSystem, BatteryDrainsWithPowerLoad)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto parameters = kBatteryParameters;
+  parameters["power_load"] = "25.0";
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+  start_batteries();
+
+  read();
+
+  // Without resistance: current = power / open-circuit voltage
+  EXPECT_DOUBLE_EQ(state_value("battery/current"), 2.0);
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 1.0 - charge_used(2.0));
+  EXPECT_NEAR(state_value("battery/voltage"), 12.5, 1e-6);
+}
+
+TEST_F(TestGazeboSimSystem, FirstReadDoesNotDrainBattery)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto parameters = kBatteryParameters;
+  parameters["power_load"] = "25.0";
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+
+  // The first period is the time since the start of the simulation, e.g., 10 minutes
+  ASSERT_EQ(
+    system_.read(rclcpp::Time(600, 0, RCL_ROS_TIME), rclcpp::Duration(600, 0)),
+    hardware_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 1.0);
+
+  read();
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 1.0 - charge_used(2.0));
+}
+
+TEST_F(TestGazeboSimSystem, NonPositivePeriodDoesNotDrainBattery)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto parameters = kBatteryParameters;
+  parameters["power_load"] = "25.0";
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+  start_batteries();
+
+  // After a world reset the simulation time goes back
+  ASSERT_EQ(
+    system_.read(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration(-10, 0)),
+    hardware_interface::return_type::OK);
+  ASSERT_EQ(
+    system_.read(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration(0, 0)),
+    hardware_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 1.0);
+}
+
+TEST_F(TestGazeboSimSystem, BatteryResistanceLowersVoltage)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto parameters = kBatteryParameters;
+  parameters["power_load"] = "25.0";
+  parameters["resistance"] = "0.1";
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+  start_batteries();
+
+  read();
+
+  const double voltage = state_value("battery/voltage");
+  const double current = state_value("battery/current");
+  EXPECT_NEAR(voltage * current, 25.0, 1e-9);
+  EXPECT_NEAR(voltage, 12.5 - 0.1 * current, 1e-6);
+  EXPECT_GT(current, 2.0);
+}
+
+TEST_F(TestGazeboSimSystem, BatteryDrainsWithJointPower)
+{
+  const auto joint1 = add_sim_joint("joint1");
+  const auto joint2 = add_sim_joint("joint2");
+  info_.joints = {make_joint("joint1", {"velocity"}), make_joint("joint2", {"velocity"})};
+  info_.gpios = {make_battery(kBatteryParameters)};
+  ASSERT_TRUE(init_system());
+  start_batteries();
+
+  // 10 W and -15 W, the battery does not recover energy from braking
+  set_sim_state(joint1, 0.0, 2.0, 5.0);
+  set_sim_state(joint2, 0.0, 3.0, -5.0);
+  read();
+
+  EXPECT_DOUBLE_EQ(state_value("battery/current"), 25.0 / 12.5);
+}
+
+TEST_F(TestGazeboSimSystem, BatteryIgnoresJointPowerWhenDisabled)
+{
+  const auto joint = add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {"velocity"})};
+  auto parameters = kBatteryParameters;
+  parameters["include_joint_power"] = "false";
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+
+  set_sim_state(joint, 0.0, 2.0, 5.0);
+  read();
+
+  EXPECT_DOUBLE_EQ(state_value("battery/current"), 0.0);
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 1.0);
+}
+
+TEST_F(TestGazeboSimSystem, EmptyBatteryHasNoVoltage)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto parameters = kBatteryParameters;
+  parameters["power_load"] = "25.0";
+  parameters["initial_charge"] = "0.0";
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+
+  EXPECT_DOUBLE_EQ(state_value("battery/voltage"), 0.0);
+  read();
+  EXPECT_DOUBLE_EQ(state_value("battery/voltage"), 0.0);
+  EXPECT_DOUBLE_EQ(state_value("battery/current"), 0.0);
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 0.0);
+}
+
+TEST_F(TestGazeboSimSystem, NegativePowerLoadChargesBattery)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto parameters = kBatteryParameters;
+  parameters["power_load"] = "-24.0";
+  parameters["initial_charge"] = "0.0";
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+  start_batteries();
+
+  read();
+
+  EXPECT_DOUBLE_EQ(state_value("battery/current"), -2.0);
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), charge_used(2.0));
+}
+
+TEST_F(TestGazeboSimSystem, BatteryChargeCommandIsAppliedOnce)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto parameters = kBatteryParameters;
+  parameters["power_load"] = "25.0";
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+  start_batteries();
+
+  set_command("battery/charge", 0.2);
+  write();
+  read();
+  const double current = state_value("battery/current");
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 0.2 - charge_used(current));
+  EXPECT_DOUBLE_EQ(state_value("battery/percentage"), (0.2 - charge_used(current)) / 2.0);
+
+  // The command is reset, the battery drains again
+  const auto command = find_interface(command_interfaces_, "battery/charge");
+  EXPECT_TRUE(std::isnan(command->get_optional<double>().value()));
+  write();
+  read();
+  EXPECT_LT(state_value("battery/charge"), 0.2 - charge_used(current));
+}
+
+TEST_F(TestGazeboSimSystem, BatteryChargeCommandIsLimitedToCapacity)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  info_.gpios = {make_battery(kBatteryParameters)};
+  ASSERT_TRUE(init_system());
+
+  set_command("battery/charge", 5.0);
+  write();
+  read();
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 2.0);
+
+  set_command("battery/charge", -1.0);
+  write();
+  read();
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 0.0);
+}
+
+TEST_F(TestGazeboSimSystem, BatteryWithoutCommandInterface)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  info_.gpios = {make_battery(kBatteryParameters, {"voltage"})};
+  ASSERT_TRUE(init_system());
+
+  // Unknown command interfaces are skipped
+  EXPECT_TRUE(command_interfaces_.empty());
+  write();
+  read();
+}
+
+TEST_F(TestGazeboSimSystem, GpioWithoutBatteryTypeIsIgnored)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto gpio = make_battery(kBatteryParameters);
+  gpio.parameters.erase("type");
+  info_.gpios = {gpio};
+  ASSERT_TRUE(init_system());
+
+  EXPECT_EQ(state_interfaces_.size(), 3u);
+  EXPECT_TRUE(command_interfaces_.empty());
+}
+
+TEST_F(TestGazeboSimSystem, InvalidBatteryParametersFailInitialization)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+
+  const std::vector<std::pair<std::string, std::string>> invalid_parameters = {
+    {"capacity", ""},
+    {"capacity", "0.0"},
+    {"capacity", "two"},
+    {"open_circuit_voltage_constant_coef", ""},
+    {"resistance", "-0.1"},
+    {"initial_charge", "2.5"},
+    {"initial_charge", "-0.5"},
+    {"include_joint_power", "yes"}};
+  for (const auto & [name, value] : invalid_parameters) {
+    auto parameters = kBatteryParameters;
+    if (value.empty()) {
+      parameters.erase(name);
+    } else {
+      parameters[name] = value;
+    }
+    info_.gpios = {make_battery(parameters)};
+    gz_ros2_control::GazeboSimSystem system;
+    EXPECT_FALSE(system.initSim(node_, sim_joints_, info_, ecm_, kUpdateRate)) <<
+      name << " = '" << value << "'";
+  }
 }
 
 TEST(SafeEnum, FlagsCanBeCombinedAndCleared)
