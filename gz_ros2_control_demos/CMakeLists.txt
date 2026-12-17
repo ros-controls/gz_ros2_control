@@ -79,7 +79,7 @@ add_library(gz_custom_hardware_plugins SHARED
 )
 target_include_directories(gz_custom_hardware_plugins PUBLIC
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include/gz_custom_hardware_plugins>
+  $<INSTALL_INTERFACE:include>
 )
 target_link_libraries(gz_custom_hardware_plugins
 PUBLIC
@@ -115,6 +115,10 @@ install(TARGETS
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
+)
+
+install(DIRECTORY include/
+  DESTINATION include
 )
 
 ament_export_targets(export_gz_custom_hardware_plugins HAS_LIBRARY_TARGET)
