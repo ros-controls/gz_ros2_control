@@ -26,6 +26,7 @@ from launch_ros.substitutions import FindPackageShare
 def generate_launch_description():
     # Launch Arguments
     use_sim_time = LaunchConfiguration('use_sim_time', default=True)
+    gz_args = LaunchConfiguration('gz_args', default='')
 
     # Get URDF via xacro
     robot_description_content = Command(
@@ -74,7 +75,13 @@ def generate_launch_description():
             'diff_drive_base_controller',
             '--param-file',
             robot_controllers,
+<<<<<<< HEAD
             ],
+=======
+            '--controller-ros-args',
+            '-r /diff_drive_base_controller/cmd_vel:=/cmd_vel',
+        ],
+>>>>>>> b643187 (Fix cmd_vel remap in diff drive demo (#1041))
     )
 
     # Bridge
@@ -92,7 +99,7 @@ def generate_launch_description():
                 [PathJoinSubstitution([FindPackageShare('ros_gz_sim'),
                                        'launch',
                                        'gz_sim.launch.py'])]),
-            launch_arguments=[('gz_args', [' -r -v 1 empty.sdf'])]),
+            launch_arguments=[('gz_args', [gz_args, ' -r -v 1 empty.sdf'])]),
         RegisterEventHandler(
             event_handler=OnProcessExit(
                 target_action=gz_spawn_entity,
