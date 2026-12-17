@@ -17,6 +17,10 @@ add_launch_test(ft_sensor_test.py
   TIMEOUT 50
 )
 
+add_launch_test(diff_drive_cmd_vel_test.py
+  TIMEOUT 50
+)
+
 add_launch_test(pendulum_effort_test.py
   TIMEOUT 50
 )
