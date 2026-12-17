@@ -283,6 +283,12 @@ protected:
       hardware_interface::return_type::OK);
   }
 
+  /// \brief The first read() does not integrate the battery, see FirstReadDoesNotDrainBattery
+  void start_batteries()
+  {
+    read();
+  }
+
   void write()
   {
     ASSERT_EQ(
@@ -705,6 +711,7 @@ TEST_F(TestGazeboSimSystem, BatteryDrainsWithPowerLoad)
   parameters["power_load"] = "25.0";
   info_.gpios = {make_battery(parameters)};
   ASSERT_TRUE(init_system());
+  start_batteries();
 
   read();
 
@@ -712,6 +719,45 @@ TEST_F(TestGazeboSimSystem, BatteryDrainsWithPowerLoad)
   EXPECT_DOUBLE_EQ(state_value("battery/current"), 2.0);
   EXPECT_DOUBLE_EQ(state_value("battery/charge"), 1.0 - charge_used(2.0));
   EXPECT_NEAR(state_value("battery/voltage"), 12.5, 1e-6);
+}
+
+TEST_F(TestGazeboSimSystem, FirstReadDoesNotDrainBattery)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto parameters = kBatteryParameters;
+  parameters["power_load"] = "25.0";
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+
+  // The first period is the time since the start of the simulation, e.g., 10 minutes
+  ASSERT_EQ(
+    system_.read(rclcpp::Time(600, 0, RCL_ROS_TIME), rclcpp::Duration(600, 0)),
+    hardware_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 1.0);
+
+  read();
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 1.0 - charge_used(2.0));
+}
+
+TEST_F(TestGazeboSimSystem, NonPositivePeriodDoesNotDrainBattery)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  auto parameters = kBatteryParameters;
+  parameters["power_load"] = "25.0";
+  info_.gpios = {make_battery(parameters)};
+  ASSERT_TRUE(init_system());
+  start_batteries();
+
+  // After a world reset the simulation time goes back
+  ASSERT_EQ(
+    system_.read(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration(-10, 0)),
+    hardware_interface::return_type::OK);
+  ASSERT_EQ(
+    system_.read(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration(0, 0)),
+    hardware_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(state_value("battery/charge"), 1.0);
 }
 
 TEST_F(TestGazeboSimSystem, BatteryResistanceLowersVoltage)
@@ -723,6 +769,7 @@ TEST_F(TestGazeboSimSystem, BatteryResistanceLowersVoltage)
   parameters["resistance"] = "0.1";
   info_.gpios = {make_battery(parameters)};
   ASSERT_TRUE(init_system());
+  start_batteries();
 
   read();
 
@@ -740,6 +787,7 @@ TEST_F(TestGazeboSimSystem, BatteryDrainsWithJointPower)
   info_.joints = {make_joint("joint1", {"velocity"}), make_joint("joint2", {"velocity"})};
   info_.gpios = {make_battery(kBatteryParameters)};
   ASSERT_TRUE(init_system());
+  start_batteries();
 
   // 10 W and -15 W, the battery does not recover energy from braking
   set_sim_state(joint1, 0.0, 2.0, 5.0);
@@ -791,6 +839,7 @@ TEST_F(TestGazeboSimSystem, NegativePowerLoadChargesBattery)
   parameters["initial_charge"] = "0.0";
   info_.gpios = {make_battery(parameters)};
   ASSERT_TRUE(init_system());
+  start_batteries();
 
   read();
 
@@ -806,6 +855,7 @@ TEST_F(TestGazeboSimSystem, BatteryChargeCommandIsAppliedOnce)
   parameters["power_load"] = "25.0";
   info_.gpios = {make_battery(parameters)};
   ASSERT_TRUE(init_system());
+  start_batteries();
 
   set_command("battery/charge", 0.2);
   write();
@@ -878,7 +928,8 @@ TEST_F(TestGazeboSimSystem, InvalidBatteryParametersFailInitialization)
     {"open_circuit_voltage_constant_coef", ""},
     {"resistance", "-0.1"},
     {"initial_charge", "2.5"},
-    {"initial_charge", "-0.5"}};
+    {"initial_charge", "-0.5"},
+    {"include_joint_power", "yes"}};
   for (const auto & [name, value] : invalid_parameters) {
     auto parameters = kBatteryParameters;
     if (value.empty()) {

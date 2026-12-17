@@ -213,6 +213,7 @@ Parameters:
 * ``resistance`` (default ``0.0``): internal resistance in Ohm.
 * ``power_load`` (default ``0.0``): constant power load in W. A negative value charges the battery.
 * ``include_joint_power`` (default ``true``): if true, the mechanical power of all joints, ``|effort * velocity|``, also drains the battery.
+  The full joint power drains each battery with this parameter set. With several batteries, set it to ``true`` only for the battery that supplies the joints.
 
 State interfaces:
 
@@ -228,6 +229,7 @@ Command interfaces:
   Use this interface to test the behavior of the robot at a specific charge.
 
 All interfaces are optional. The battery does not stop the joints when it is empty.
+The battery does not change during the first control cycle after the robot is spawned.
 
 Add the gz_ros2_control plugin
 ==========================================

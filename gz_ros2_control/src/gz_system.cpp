@@ -314,6 +314,9 @@ public:
   /// \brief vector with the simulated batteries.
   std::vector<BatteryData> batteries_;
 
+  /// \brief false until the first read(), whose period starts at simulation time 0
+  bool batteries_started_{false};
+
   /// \brief state interfaces that will be exported to the Resource Manager
   std::vector<hardware_interface::StateInterface::SharedPtr> state_interfaces_;
 
@@ -645,7 +648,15 @@ bool GazeboSimSystem::registerBatteries(
 
     const auto include_it = gpio.parameters.find("include_joint_power");
     if (include_it != gpio.parameters.end()) {
-      battery.include_joint_power = hardware_interface::parse_bool(include_it->second);
+      try {
+        battery.include_joint_power = hardware_interface::parse_bool(include_it->second);
+      } catch (const std::invalid_argument &) {
+        RCLCPP_ERROR_STREAM(
+          this->nh_->get_logger(),
+          "Battery '" << gpio.name << "' parameter 'include_joint_power' is not 'true' or "
+            "'false': '" << include_it->second << "'.");
+        return false;
+      }
     }
 
     if (!read_parameter(
@@ -985,10 +996,16 @@ hardware_interface::return_type GazeboSimSystem::read(
         joint_power += std::abs(power);
       }
     }
+    // Skip the first period, it is the time since the start of the simulation and not since the
+    // spawn of the robot. Skip also periods that are not positive, e.g., after a world reset.
+    const bool integrate = this->dataPtr->batteries_started_ && period.seconds() > 0.0;
+    this->dataPtr->batteries_started_ = true;
     for (auto & battery : this->dataPtr->batteries_) {
-      battery.update(
-        battery.power_load + (battery.include_joint_power ? joint_power : 0.0),
-        period.seconds());
+      if (integrate) {
+        battery.update(
+          battery.power_load + (battery.include_joint_power ? joint_power : 0.0),
+          period.seconds());
+      }
       battery.update_state_interfaces();
     }
   }
