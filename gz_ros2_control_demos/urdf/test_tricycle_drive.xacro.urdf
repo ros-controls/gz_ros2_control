@@ -149,7 +149,7 @@
     <child link="wheel_front_link" />
     <origin xyz="0 0 0" rpy="-1.57 1.57 0" />
     <axis xyz="0 0 1" />
-    <limit effort="100" velocity="1"/>
+    <limit effort="100" velocity="10"/>
   </joint>
 
   <ros2_control name="GazeboSystem" type="system">
