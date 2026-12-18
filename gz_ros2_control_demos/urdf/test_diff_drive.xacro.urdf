@@ -2,9 +2,25 @@
 <robot name="diff_drive" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <xacro:arg name="namespace" default="" />
+  <!-- color of the chassis box, one of the materials defined below (orange, blue, red, black, white) -->
+  <xacro:arg name="chassis_color" default="orange" />
+
+  <!-- wheel joint origin relative to the chassis (x, z) and wheel radius, used to place the chassis
+       frame on the ground; wheel_radius must match wheel_radius in config/diff_drive_controller.yaml -->
+  <xacro:property name="wheel_x" value="0.554283" />
+  <xacro:property name="wheel_z" value="0.3" />
+  <xacro:property name="wheel_radius" value="0.3" />
 
   <material name="orange">
     <color rgba="0.8 0.4 0.0 1.0"/>
+  </material>
+
+  <material name="blue">
+    <color rgba="0.0 0.0 0.8 1.0"/>
+  </material>
+
+  <material name="red">
+    <color rgba="0.8 0.0 0.0 1.0"/>
   </material>
 
   <material name="black">
@@ -14,25 +30,36 @@
   <material name="white">
     <color rgba="1 1 1 1.0"/>
   </material>
-  <!-- Base Link -->
+  <!-- Base Link (REP 105), root of the robot without inertia,
+       centered between the left and right wheel on the ground level -->
+  <link name="base_link"/>
+
+  <!-- the chassis frame lies on the ground level (wheel_z - wheel_radius above ground) -->
+  <joint name="base_link_to_chassis" type="fixed">
+    <origin xyz="${-wheel_x} 0 ${wheel_z - wheel_radius}" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="chassis"/>
+  </joint>
+
+  <!-- Chassis Link -->
   <link name="chassis">
     <collision>
-      <origin xyz="-0.151427 -0 0.5" rpy="0 0 0"/>
+      <origin xyz="-0.151427 0 0.5" rpy="0 0 0"/>
       <geometry>
         <box size="2.01142 1 0.568726"/>
       </geometry>
     </collision>
 
     <visual>
-      <origin xyz="-0.151427 -0 0.5" rpy="0 0 0"/>
+      <origin xyz="-0.151427 0 0.5" rpy="0 0 0"/>
       <geometry>
         <box size="2.01142 1 0.568726"/>
       </geometry>
-      <material name="orange"/>
+      <material name="$(arg chassis_color)"/>
     </visual>
 
     <inertial>
-      <origin xyz="-0.151427 -0 0.5" rpy="0 0 0"/>
+      <origin xyz="-0.151427 0 0.5" rpy="0 0 0"/>
       <mass value="1.14395"/>
       <inertia
         ixx="0.126164"
@@ -45,7 +72,7 @@
   </link>
 
   <joint name="left_wheel_joint" type="continuous">
-    <origin xyz="0.554283 0.625029 0.3" rpy="-1.5707 0 0"/>
+    <origin xyz="${wheel_x} 0.625029 ${wheel_z}" rpy="-1.5707 0 0"/>
     <parent link="chassis"/>
     <child link="left_wheel"/>
     <axis xyz="0 0 1"/>
@@ -56,13 +83,13 @@
   <link name="left_wheel">
     <collision>
       <geometry>
-        <sphere radius="0.3"/>
+        <sphere radius="${wheel_radius}"/>
       </geometry>
     </collision>
 
     <visual>
       <geometry>
-        <sphere radius="0.3"/>
+        <sphere radius="${wheel_radius}"/>
       </geometry>
       <material name="black"/>
     </visual>
@@ -79,7 +106,7 @@
   </link>
 
   <joint name="right_wheel_joint" type="continuous">
-    <origin xyz="0.554283 -0.625029 0.3" rpy="-1.5707 0 0"/>
+    <origin xyz="${wheel_x} -0.625029 ${wheel_z}" rpy="-1.5707 0 0"/>
     <parent link="chassis"/>
     <child link="right_wheel"/>
     <axis xyz="0 0 1"/>
@@ -90,13 +117,13 @@
   <link name="right_wheel">
     <collision>
       <geometry>
-        <sphere radius="0.3"/>
+        <sphere radius="${wheel_radius}"/>
       </geometry>
     </collision>
 
     <visual>
       <geometry>
-        <sphere radius="0.3"/>
+        <sphere radius="${wheel_radius}"/>
       </geometry>
       <material name="black"/>
     </visual>
@@ -113,7 +140,7 @@
   </link>
 
   <joint name="caster_joint" type="fixed">
-    <origin xyz="-0.957138 -0 0.2" rpy="0 0 0"/>
+    <origin xyz="-0.957138 0 0.2" rpy="0 0 0"/>
     <parent link="chassis"/>
     <child link="caster"/>
   </joint>
@@ -134,7 +161,7 @@
     </visual>
 
     <inertial>
-      <origin xyz="-0.957138 -0 0.2" rpy="0 0 0"/>
+      <origin xyz="-0.957138 0 0.2" rpy="0 0 0"/>
       <mass value="0.005"/>
       <inertia
         ixx="0.1"

@@ -26,6 +26,7 @@ from launch_ros.substitutions import FindPackageShare
 def generate_launch_description():
     # Launch Arguments
     use_sim_time = LaunchConfiguration('use_sim_time', default=True)
+    gz_args = LaunchConfiguration('gz_args', default='')
 
     def robot_state_publisher(context):
         performed_description_format = LaunchConfiguration('description_format').perform(context)
@@ -46,7 +47,7 @@ def generate_launch_description():
             package='robot_state_publisher',
             executable='robot_state_publisher',
             output='screen',
-            parameters=[robot_description]
+            parameters=[robot_description, {'use_sim_time': use_sim_time}]
         )
         return [node_robot_state_publisher]
 
@@ -79,7 +80,7 @@ def generate_launch_description():
             '--param-file',
             robot_controllers,
             '--controller-ros-args',
-            '-r /diff_drive_controller/cmd_vel:=/cmd_vel',
+            '-r /diff_drive_base_controller/cmd_vel:=/cmd_vel',
         ],
     )
 
@@ -98,7 +99,7 @@ def generate_launch_description():
                 [PathJoinSubstitution([FindPackageShare('ros_gz_sim'),
                                        'launch',
                                        'gz_sim.launch.py'])]),
-            launch_arguments=[('gz_args', [' -r -v 1 empty.sdf'])]),
+            launch_arguments=[('gz_args', [gz_args, ' -r -v 1 empty.sdf'])]),
         RegisterEventHandler(
             event_handler=OnProcessExit(
                 target_action=gz_spawn_entity,
