@@ -8,12 +8,13 @@
     <joint name="chassis_joint" type="fixed">
       <parent>base_link</parent>
       <child>chassis</child>
-      <pose relative_to="base_link">-0.554283 -0 0.5 0 0 0</pose>
+      <pose relative_to="base_link">-0.554283 0 0 0 0 0</pose>
     </joint>
 
     <link name="chassis">
       <pose relative_to="chassis_joint"/>
       <visual name="chassis_visual">
+        <pose>-0.151427 0 0.5 0 0 0</pose>
         <geometry>
           <box><size>
             2.01142 1 0.568726
@@ -26,6 +27,7 @@
       </visual>
 
       <collision name="chassis_collision">
+        <pose>-0.151427 0 0.5 0 0 0</pose>
         <geometry>
           <box><size>
             2.01142 1 0.568726
@@ -34,6 +36,7 @@
       </collision>
 
       <inertial>
+        <pose>-0.151427 0 0.5 0 0 0</pose>
         <mass>1.14395</mass>
         <inertia>
           <ixx>0.126164</ixx>
@@ -49,7 +52,7 @@
     <joint name="left_wheel_joint" type="revolute">
       <parent>chassis</parent>
       <child>left_wheel</child>
-      <pose relative_to="chassis">0.554283 0.625029 -0.3 -1.5707 0 0</pose>
+      <pose relative_to="chassis">0.554283 0.625029 0.3 -1.5707 0 0</pose>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>
@@ -100,7 +103,7 @@
     <joint name="right_wheel_joint" type="revolute">
         <parent>chassis</parent>
         <child>right_wheel</child>
-        <pose relative_to="chassis">0.554283 -0.625029 -0.3 -1.5707 0 0</pose>
+        <pose relative_to="chassis">0.554283 -0.625029 0.3 -1.5707 0 0</pose>
         <axis>
           <xyz>0 0 1</xyz>
           <limit>
@@ -151,7 +154,7 @@
     <joint name="caster_joint" type="fixed">
       <parent>chassis</parent>
       <child>caster</child>
-      <pose relative_to="chassis">-0.80571 0 -0.2 0 0 0</pose>
+      <pose relative_to="chassis">-0.957138 0 0.2 0 0 0</pose>
     </joint>
 
     <link name="caster">
