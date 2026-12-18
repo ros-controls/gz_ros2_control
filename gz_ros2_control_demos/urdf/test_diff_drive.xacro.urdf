@@ -161,7 +161,7 @@
     </visual>
 
     <inertial>
-      <origin xyz="-0.957138 0 0.2" rpy="0 0 0"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="0.005"/>
       <inertia
         ixx="0.1"
