@@ -89,7 +89,7 @@ public:
     unsigned int update_rate) override;
 
 private:
-  // Register a sensor (for now just IMUs)
+  // Register a sensor (IMUs and force torque sensors)
   // \param[in] hardware_info hardware information where the data of
   // the sensors is extract.
   void registerSensors(
