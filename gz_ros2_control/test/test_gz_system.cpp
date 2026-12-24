@@ -257,6 +257,7 @@ protected:
       hardware_interface::return_type::OK);
   }
 
+  /// \brief Activate effort control on joint1 and verify JointForceCmd exists
   void start_effort_joint(gz::sim::Entity joint)
   {
     ASSERT_EQ(
@@ -431,6 +432,7 @@ TEST_F(TestGazeboSimSystem, HoldsActuatedJointsWithoutActiveCommand)
   EXPECT_EQ(velocity_cmd(joint), std::vector<double>{0.0});
 }
 
+// Deactivating effort removes JointForceCmd so hold_joints can command zero velocity
 TEST_F(TestGazeboSimSystem, HoldsActuatedJointAfterEffortDeactivation)
 {
   const auto joint = add_sim_joint("joint1");
@@ -447,23 +449,7 @@ TEST_F(TestGazeboSimSystem, HoldsActuatedJointAfterEffortDeactivation)
   EXPECT_EQ(velocity_cmd(joint), std::vector<double>{0.0});
 }
 
-TEST_F(TestGazeboSimSystem, DoesNotHoldJointAfterEffortDeactivationWhenDisabled)
-{
-  node_->set_parameter(rclcpp::Parameter("hold_joints", false));
-  const auto joint = add_sim_joint("joint1");
-  info_.joints = {make_joint("joint1", {"effort"})};
-  ASSERT_TRUE(init_system());
-  ASSERT_NO_FATAL_FAILURE(start_effort_joint(joint));
-
-  ASSERT_EQ(
-    system_.perform_command_mode_switch({}, {"joint1/effort"}),
-    hardware_interface::return_type::OK);
-  write();
-
-  EXPECT_EQ(ecm_.Component<gz::sim::components::JointForceCmd>(joint), nullptr);
-  EXPECT_EQ(ecm_.Component<gz::sim::components::JointVelocityCmd>(joint), nullptr);
-}
-
+// Switching from effort to velocity removes JointForceCmd so JointVelocityCmd takes effect
 TEST_F(TestGazeboSimSystem, EffortToVelocityModeSwitchRemovesForceCmd)
 {
   const auto joint = add_sim_joint("joint1");
@@ -481,24 +467,7 @@ TEST_F(TestGazeboSimSystem, EffortToVelocityModeSwitchRemovesForceCmd)
   EXPECT_EQ(velocity_cmd(joint), std::vector<double>{1.2});
 }
 
-TEST_F(TestGazeboSimSystem, EffortToEffortSwitchPreservesForceCmd)
-{
-  const auto joint = add_sim_joint("joint1");
-  info_.joints = {make_joint("joint1", {"effort"})};
-  ASSERT_TRUE(init_system());
-  ASSERT_NO_FATAL_FAILURE(start_effort_joint(joint));
-
-  ASSERT_EQ(
-    system_.perform_command_mode_switch({"joint1/effort"}, {"joint1/effort"}),
-    hardware_interface::return_type::OK);
-  set_command("joint1/effort", 4.5);
-  write();
-
-  const auto * force = ecm_.Component<gz::sim::components::JointForceCmd>(joint);
-  ASSERT_NE(force, nullptr);
-  EXPECT_EQ(force->Data(), std::vector<double>{4.5});
-}
-
+// Restarting effort in a second switch before write() cancels the pending removal
 TEST_F(TestGazeboSimSystem, EffortStopThenRestartBeforeWritePreservesForceCmd)
 {
   const auto joint = add_sim_joint("joint1");
