@@ -47,7 +47,9 @@ Follow the ros-controls
 
 ## Real-time code
 
-Hardware `read()`/`write()` run in the RT loop. In them:
+Hardware `read()`/`write()` run in Gazebo's update callbacks, together with the controllers.
+This is not a hard RT thread, but blocking it stalls the simulation. Creating a subscription
+once, when Gazebo provides the topic, is fine. Otherwise, in them:
 
 - No allocation, container resizing, string building or throwing.
 - No blocking: long-held mutexes, service calls, I/O, sleeps, yield loops.
@@ -93,8 +95,8 @@ apt-get update && rosdep install --from-paths src -y -i
 sudo apt-get update && rosdep install --from-paths src -y -i
 
 # Both, from the workspace root:
-colcon build --packages-up-to <package_name>
-colcon test --packages-select <package_name>
+colcon build --packages-up-to gz_ros2_control_demos gz_ros2_control_tests
+colcon test --packages-select gz_ros2_control gz_ros2_control_demos gz_ros2_control_tests
 colcon test-result --verbose
 ```
 
@@ -103,6 +105,7 @@ unreleased change in a dependency, import those from source and rebuild:
 
 ```bash
 vcs import src < src/gz_ros2_control/gz_ros2_control.${ROS_DISTRO}.repos
+rosdep install --from-paths src -y -i
 ```
 
 Not done until affected packages build and tests pass. Concurrency fixes need a test
@@ -111,10 +114,18 @@ or looser tolerances.
 
 ## Pre-commit
 
-In the same environment (`ament_*` hooks need ROS), from the repo root; fix everything:
+In the same environment, from the repo root; fix everything:
 
 ```bash
-pre-commit run -a
+# Once. Docker: the checkout belongs to another user, so git needs safe.directory.
+git config --global --add safe.directory "$PWD"
+# Local: prefix apt-get with sudo, and ask the user first.
+apt-get install -y python3-venv \
+  ros-${ROS_DISTRO}-ament-{pep257,uncrustify,cppcheck,cpplint,lint-cmake,copyright}
+python3 -m venv ~/pre-commit-venv && ~/pre-commit-venv/bin/pip install pre-commit
+
+# With ROS sourced. ament_cppcheck refuses the cppcheck version of rolling without the override:
+AMENT_CPPCHECK_ALLOW_SLOW_VERSIONS=1 ~/pre-commit-venv/bin/pre-commit run -a
 ```
 
 ## Documentation
