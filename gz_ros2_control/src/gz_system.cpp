@@ -940,7 +940,8 @@ hardware_interface::return_type GazeboSimSystem::write(
       position_mimic_joint -
       (position_mimicked_joint * mimic_joint.multiplier + mimic_joint.offset);
 
-    double velocity_sp = (-1.0) * position_error * this->dataPtr->update_rate;
+    double velocity_sp = (-1.0) * this->dataPtr->position_proportional_gain_ * position_error *
+      this->dataPtr->update_rate;
 
     auto vel =
       this->dataPtr->ecm->Component<sim::components::JointVelocityCmd>(mimic_sim_joint);
