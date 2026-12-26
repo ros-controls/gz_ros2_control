@@ -15,6 +15,7 @@
 #include "gz_resource_manager.hpp"
 
 #include <exception>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -23,6 +24,7 @@
 #include <vector>
 
 #include <hardware_interface/component_parser.hpp>
+#include <hardware_interface/types/hardware_interface_type_values.hpp>
 #include <hardware_interface/hardware_info.hpp>
 #include <hardware_interface/types/hardware_component_params.hpp>
 #include <rclcpp/logging.hpp>
@@ -127,5 +129,28 @@ bool GZResourceManager::load_and_initialize_components(
   }
 
   return components_are_loaded_and_initialized_;
+}
+
+void GZResourceManager::ResetCommands()
+{
+  const std::string position = std::string("/") + hardware_interface::HW_IF_POSITION;
+  for (const auto & key : command_interface_keys()) {
+    if (!command_interface_is_available(key) || command_interface_is_claimed(key)) {
+      continue;
+    }
+    double value = 0.0;
+    if (key.size() > position.size() &&
+      key.compare(key.size() - position.size(), position.size(), position) == 0)
+    {
+      if (!state_interface_is_available(key)) {
+        continue;
+      }
+      value = claim_state_interface(key).get_optional().value_or(
+        std::numeric_limits<double>::quiet_NaN());
+    }
+    if (!claim_command_interface(key).set_value(value)) {
+      RCLCPP_WARN(logger_, "Could not reset the command of '%s'", key.c_str());
+    }
+  }
 }
 }  // namespace gz_ros2_control

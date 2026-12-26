@@ -73,6 +73,9 @@ public:
   bool load_and_initialize_components(
     const hardware_interface::ResourceManagerParams & params) override;
 
+  /// \brief Command every joint that no controller uses to stay where it is
+  void ResetCommands();
+
 private:
   std::shared_ptr<rclcpp::Node> node_;
   gz::sim::EntityComponentManager * ecm_;

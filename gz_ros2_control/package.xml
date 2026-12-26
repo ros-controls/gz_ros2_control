@@ -22,7 +22,9 @@
   <depend>rclcpp_lifecycle</depend>
 
   <depend>controller_manager</depend>
+  <depend>controller_manager_msgs</depend>
   <depend>hardware_interface</depend>
+  <depend>lifecycle_msgs</depend>
   <depend>ros2_control_cmake</depend>
 
   <exec_depend>sdformat_urdf</exec_depend>

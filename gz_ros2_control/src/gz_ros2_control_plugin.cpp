@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <chrono>
 #include <exception>
+#include <future>
 #include <map>
 #include <memory>
 #include <string>
@@ -29,9 +30,12 @@
 
 
 #include <controller_manager/controller_manager.hpp>
+#include <controller_manager_msgs/srv/switch_controller.hpp>
 
 #include <hardware_interface/resource_manager.hpp>
 #include <hardware_interface/types/hardware_interface_type_values.hpp>
+
+#include <lifecycle_msgs/msg/state.hpp>
 
 #include <rclcpp/duration.hpp>
 #include <rclcpp/exceptions/exceptions.hpp>
@@ -97,6 +101,9 @@ public:
   std::shared_ptr<controller_manager::ControllerManager>
   controller_manager_{nullptr};
 
+  /// \brief Resource manager, owned by the controller manager
+  GZResourceManager * resource_manager_{nullptr};
+
   /// \brief Last time the update method was called
   rclcpp::Time last_update_sim_time_ros_ =
     rclcpp::Time(static_cast<int64_t>(0), RCL_ROS_TIME);
@@ -110,6 +117,14 @@ public:
   /// \brief Stop and release the controller manager after a failed initialization, so it can
   /// no longer initialize hardware from the executor thread
   void RemoveControllerManager();
+
+  /// \brief Whether the simulation was reset and the active controllers have to be restarted
+  bool restart_controllers_{false};
+
+  /// \brief Deactivate and activate the active controllers, so that they start from the
+  /// current state of the joints and forget the goals and times from before a reset
+  /// \param[in] _time Current simulation time
+  void RestartControllers(const rclcpp::Time & _time);
 };
 
 //////////////////////////////////////////////////
@@ -117,6 +132,54 @@ void GazeboSimROS2ControlPluginPrivate::RemoveControllerManager()
 {
   this->executor_->remove_node(this->controller_manager_);
   this->controller_manager_.reset();
+  this->resource_manager_ = nullptr;
+}
+
+//////////////////////////////////////////////////
+void GazeboSimROS2ControlPluginPrivate::RestartControllers(const rclcpp::Time & _time)
+{
+  using SwitchController = controller_manager_msgs::srv::SwitchController;
+
+  auto restart = [this]() {
+      std::vector<std::string> active;
+      for (const auto & controller : this->controller_manager_->get_loaded_controllers()) {
+        if (controller.c->get_lifecycle_state().id() ==
+          lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+        {
+          active.push_back(controller.info.name);
+        }
+      }
+      if (active.empty()) {
+        return true;
+      }
+      const auto timeout = rclcpp::Duration(5, 0);
+      if (this->controller_manager_->switch_controller(
+          {}, active, SwitchController::Request::STRICT, true, timeout) !=
+        controller_interface::return_type::OK)
+      {
+        return false;
+      }
+      // Controllers may start from the last command, which is from before the reset
+      this->resource_manager_->ResetCommands();
+      return this->controller_manager_->switch_controller(
+        active, {}, SwitchController::Request::STRICT, true, timeout) ==
+             controller_interface::return_type::OK;
+    };
+
+  // Switching controllers waits for the update loop, which runs in this thread
+  auto restarted = std::async(std::launch::async, restart);
+  do {
+    this->controller_manager_->read(_time, this->control_period_);
+    this->controller_manager_->update(_time, this->control_period_);
+  } while (restarted.wait_for(std::chrono::microseconds(100)) != std::future_status::ready);
+
+  if (restarted.get()) {
+    RCLCPP_INFO(this->node_->get_logger(), "Simulation was reset, restarted the controllers");
+  } else {
+    RCLCPP_ERROR(
+      this->node_->get_logger(),
+      "Simulation was reset, but the controllers could not be restarted");
+  }
 }
 
 //////////////////////////////////////////////////
@@ -210,8 +273,9 @@ void GazeboSimROS2ControlPlugin::Configure(
   declare_parameter_or_log(
     this->dataPtr->node_, "position_proportional_gain", config->position_proportional_gain);
 
-  std::unique_ptr<hardware_interface::ResourceManager> resource_manager_ =
+  auto resource_manager_ =
     std::make_unique<gz_ros2_control::GZResourceManager>(this->dataPtr->node_, _ecm, enabledJoints);
+  this->dataPtr->resource_manager_ = resource_manager_.get();
 
   // Create the controller manager
   RCLCPP_INFO(this->dataPtr->node_->get_logger(), "Loading controller_manager");
@@ -328,6 +392,10 @@ void GazeboSimROS2ControlPlugin::PreUpdate(
   rclcpp::Time sim_time_ros(std::chrono::duration_cast<std::chrono::nanoseconds>(
       _info.simTime).count(), RCL_ROS_TIME);
   rclcpp::Duration sim_period = sim_time_ros - this->dataPtr->last_update_sim_time_ros_;
+  if (this->dataPtr->restart_controllers_) {
+    // The commands are from before the reset
+    return;
+  }
   // Always set commands on joints, otherwise at low control frequencies the joints tremble
   // as they are updated at a fraction of gazebo sim time
   this->dataPtr->controller_manager_->write(sim_time_ros, sim_period);
@@ -346,11 +414,32 @@ void GazeboSimROS2ControlPlugin::PostUpdate(
       _info.simTime).count(), RCL_ROS_TIME);
   rclcpp::Duration sim_period = sim_time_ros - this->dataPtr->last_update_sim_time_ros_;
 
+  if (this->dataPtr->restart_controllers_) {
+    if (_info.paused) {
+      return;
+    }
+    this->dataPtr->restart_controllers_ = false;
+    this->dataPtr->last_update_sim_time_ros_ = sim_time_ros;
+    this->dataPtr->RestartControllers(sim_time_ros);
+    return;
+  }
+
   if (detail::ShouldUpdate(sim_period, this->dataPtr->control_period_)) {
     this->dataPtr->last_update_sim_time_ros_ = sim_time_ros;
     this->dataPtr->controller_manager_->read(sim_time_ros, sim_period);
     this->dataPtr->controller_manager_->update(sim_time_ros, sim_period);
   }
+}
+
+//////////////////////////////////////////////////
+void GazeboSimROS2ControlPlugin::Reset(
+  const sim::UpdateInfo & _info,
+  sim::EntityComponentManager & /*_ecm*/)
+{
+  this->dataPtr->last_update_sim_time_ros_ = rclcpp::Time(
+    std::chrono::duration_cast<std::chrono::nanoseconds>(_info.simTime).count(), RCL_ROS_TIME);
+  // The joints have no valid state before the next physics step
+  this->dataPtr->restart_controllers_ = true;
 }
 }  // namespace gz_ros2_control
 
@@ -359,4 +448,5 @@ GZ_ADD_PLUGIN(
   gz::sim::System,
   gz_ros2_control::GazeboSimROS2ControlPlugin::ISystemConfigure,
   gz_ros2_control::GazeboSimROS2ControlPlugin::ISystemPreUpdate,
-  gz_ros2_control::GazeboSimROS2ControlPlugin::ISystemPostUpdate)
+  gz_ros2_control::GazeboSimROS2ControlPlugin::ISystemPostUpdate,
+  gz_ros2_control::GazeboSimROS2ControlPlugin::ISystemReset)
