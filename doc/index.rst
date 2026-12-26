@@ -142,6 +142,7 @@ To use ``mimic`` joints in *gz_ros2_control* you should define its parameters in
   </joint>
 
 The mimic joint must not have command interfaces configured in the ``<ros2_control>`` tag, but state interfaces can be configured.
+The mimic joint is driven towards its target position in the same way as a joint with a position command interface, i.e., with the ``position_proportional_gain`` described in `Notes on the command interface`_.
 
 Using force-torque sensors in simulation
 -----------------------------------------------------------
@@ -216,7 +217,7 @@ The *gz_ros2_control* ``<plugin>`` tag also has the following optional child ele
 The following additional parameters can be set via child elements in the URDF/SDF or via ROS parameters in the YAML file above:
 
 * ``<hold_joints>``: if set to true (default), it will hold the joints' position if their interface was not claimed, e.g., the controller hasn't been activated yet.
-* ``<position_proportional_gain>``: Set the proportional gain used by the position command interface. (default: 0.1) It determines the joint velocity setpoint as
+* ``<position_proportional_gain>``: Set the proportional gain used by the position command interface and by mimic joints. (default: 0.1) It determines the joint velocity setpoint as
   ``joint_velocity = position_proportional_gain * joint_position_error * controller_manager_update_rate``.
   See `Notes on the command interface`_ for the resulting closed-loop behavior and for the
   stability bounds on this value.
