@@ -112,6 +112,10 @@ public:
 namespace gz_ros2_control_demos
 {
 
+GazeboCustomSimSystem::GazeboCustomSimSystem() = default;
+
+GazeboCustomSimSystem::~GazeboCustomSimSystem() = default;
+
 bool GazeboCustomSimSystem::initSim(
   rclcpp::Node::SharedPtr & model_nh,
   std::map<std::string, sim::Entity> & enableJoints,

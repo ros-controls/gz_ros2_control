@@ -41,6 +41,11 @@ class GazeboSimSystemPrivate;
 class GazeboCustomSimSystem : public gz_ros2_control::GazeboSimSystemInterface
 {
 public:
+  // Defined in the source file, where GazeboSimSystemPrivate is a complete type
+  GazeboCustomSimSystem();
+
+  ~GazeboCustomSimSystem() override;
+
   // Documentation Inherited
   CallbackReturn on_init(const hardware_interface::HardwareComponentInterfaceParams & params)
   override;

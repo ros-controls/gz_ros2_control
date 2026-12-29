@@ -79,7 +79,7 @@ add_library(gz_custom_hardware_plugins SHARED
 )
 target_include_directories(gz_custom_hardware_plugins PUBLIC
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include/gz_custom_hardware_plugins>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
 )
 target_link_libraries(gz_custom_hardware_plugins
 PUBLIC
@@ -117,7 +117,21 @@ install(TARGETS
   RUNTIME DESTINATION bin
 )
 
+install(DIRECTORY include/
+  DESTINATION include/${PROJECT_NAME}
+)
+
 ament_export_targets(export_gz_custom_hardware_plugins HAS_LIBRARY_TARGET)
+ament_export_dependencies(
+  control_toolbox
+  gz_ros2_control
+  gz_sim_vendor
+  gz-sim
+  hardware_interface
+  pluginlib
+  rclcpp
+  rclcpp_lifecycle
+)
 pluginlib_export_plugin_description_file(gz_ros2_control gz_custom_hardware_plugins.xml)
 
 ament_package()
