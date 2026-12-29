@@ -192,10 +192,12 @@ protected:
   }
 
   /// \brief Publish msg on the Gazebo topic until the state interface has the expected value
+  /// \return false if the value isn't reached after attempts * 50 ms
   /// \throws std::invalid_argument if the state interface is not exported
   template<typename MsgT>
   bool publish_until(
-    const std::string & topic, const MsgT & msg, const std::string & state, double expected)
+    const std::string & topic, const MsgT & msg, const std::string & state, double expected,
+    int attempts = 100)
   {
     gz::transport::Node node;
     auto publisher = node.Advertise<MsgT>(topic);
@@ -204,7 +206,7 @@ protected:
       throw std::invalid_argument("State interface '" + state + "' is not exported");
     }
     // Discovery is asynchronous, the first messages may be lost
-    for (int i = 0; i < 100; ++i) {
+    for (int i = 0; i < attempts; ++i) {
       publisher.Publish(msg);
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
       if (std::abs(state_interface->get_optional<double>().value() - expected) < 1e-9) {
@@ -648,6 +650,34 @@ TEST_F(TestGazeboSimSystem, SensorInAnotherModelIsSkipped)
   // 3 joint state interfaces and one set of interfaces per sensor
   EXPECT_EQ(
     state_interfaces_.size(), 3u + kImuInterfaces.size() + kForceTorqueInterfaces.size());
+
+  // Subscribe to sensor topics
+  read();
+
+  // Check own_imu is registered and other_imu isn't
+  gz::msgs::IMU own_imu_msg;
+  own_imu_msg.mutable_linear_acceleration()->set_z(9.8);
+  ASSERT_TRUE(
+    publish_until(
+      "/test_gz_system/own_imu", own_imu_msg, "imu_sensor/linear_acceleration.z", 9.8));
+
+  gz::msgs::IMU other_imu_msg;
+  other_imu_msg.mutable_linear_acceleration()->set_z(19.6);
+  EXPECT_FALSE(
+    publish_until(
+      "/test_gz_system/other_imu", other_imu_msg, "imu_sensor/linear_acceleration.z", 19.6, 20));
+
+  // Check own_ft is registered and other_ft isn't
+  gz::msgs::Wrench own_wrench_msg;
+  own_wrench_msg.mutable_force()->set_z(1.0);
+  ASSERT_TRUE(
+    publish_until("/test_gz_system/own_ft", own_wrench_msg, "ft_sensor/force.z", 1.0));
+
+  gz::msgs::Wrench other_wrench_msg;
+  other_wrench_msg.mutable_force()->set_z(2.0);
+  EXPECT_FALSE(
+    publish_until(
+      "/test_gz_system/other_ft", other_wrench_msg, "ft_sensor/force.z", 2.0, 20));
 }
 
 TEST_F(TestGazeboSimSystem, SensorMissingInSimulationExportsNoInterfaces)
