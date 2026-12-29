@@ -515,8 +515,15 @@ bool GazeboSimSystem::initSim(
   }
 
   // Store the Gazebo model entity for use in registerSensors()
-  // enableJoints is never empty here as initSim isn't called if there are no enabled joints
-  this->dataPtr->model_entity_ = _ecm.ParentEntity(enableJoints.begin()->second);
+  const sim::Entity model =
+    enableJoints.empty() ? sim::kNullEntity : _ecm.ParentEntity(enableJoints.begin()->second);
+  if (model == sim::kNullEntity) {
+    RCLCPP_ERROR_STREAM(
+      this->nh_->get_logger(),
+      "Could not determine the Gazebo model from the enabled joints.");
+    return false;
+  }
+  this->dataPtr->model_entity_ = model;
 
   registerSensors(hardware_info);
 
