@@ -24,7 +24,7 @@ import time
 import unittest
 
 from ament_index_python.packages import get_package_share_directory
-from controller_manager.test_utils import check_controllers_running
+from controller_manager_testing.test_utils import check_controllers_running
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
