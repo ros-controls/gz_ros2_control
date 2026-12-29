@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <exception>
 #include <map>
 #include <memory>
@@ -178,6 +179,8 @@ void GazeboSimROS2ControlPlugin::Configure(
     rclcpp::init(
       static_cast<int>(argv.size()), argv.data(), rclcpp::InitOptions(),
       rclcpp::SignalHandlerOptions::None);
+    // Without this, the context is shut down after the logging library was already destroyed
+    std::atexit([]() {rclcpp::shutdown();});
   }
 
   std::string node_name = "gz_ros_control";
