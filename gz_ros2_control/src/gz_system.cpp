@@ -557,7 +557,6 @@ void GazeboSimSystem::registerSensors(
   // This is split in two steps: Count the number and type of sensor and associate the interfaces
   // So we have resize only once the structures where the data will be stored, and we can safely
   // use pointers to the structures
-
   this->dataPtr->ecm->Each<sim::components::Imu,
     sim::components::Name>(
     [&](const sim::Entity & _entity,
@@ -687,6 +686,22 @@ void GazeboSimSystem::registerSensors(
       this->dataPtr->ft_sensors_.push_back(ftData);
       return true;
     });
+
+  // Warn about sensors listed in <ros2_control> that weren't registered
+  std::unordered_set<std::string> registered;
+  for (const auto & imu : this->dataPtr->imus_) {
+    registered.insert(imu->name);
+  }
+  for (const auto & ft : this->dataPtr->ft_sensors_) {
+    registered.insert(ft->name);
+  }
+  for (const auto & sensor : hardware_info.sensors) {
+    if (registered.find(sensor.name) == registered.end()) {
+      RCLCPP_WARN_STREAM(
+        this->nh_->get_logger(),
+        "Sensor '" << sensor.name << "' listed in <ros2_control> but not found in the this model.");
+    }
+  }
 }
 
 CallbackReturn
