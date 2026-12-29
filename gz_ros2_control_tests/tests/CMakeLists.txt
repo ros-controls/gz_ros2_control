@@ -40,3 +40,7 @@ add_launch_test(gripper_mimic_joint_effort_test.py
 add_launch_test(namespaced_hardware_node_test.py
   TIMEOUT 50
 )
+
+add_launch_test(exit_test.py
+  TIMEOUT 50
+)
