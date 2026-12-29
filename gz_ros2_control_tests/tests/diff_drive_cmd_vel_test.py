@@ -22,7 +22,7 @@ import time
 import unittest
 
 from ament_index_python.packages import get_package_share_directory
-from controller_manager.test_utils import check_controllers_running
+from controller_manager_testing.test_utils import check_controllers_running
 from gz_ros2_control_tests.gazebo import stop_gazebo
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
