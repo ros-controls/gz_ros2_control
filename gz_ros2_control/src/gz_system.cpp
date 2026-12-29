@@ -233,6 +233,9 @@ public:
   /// methods, otherwise the app will crash
   sim::EntityComponentManager * ecm{nullptr};
 
+  /// \brief Gazebo model entity
+  sim::Entity model_entity_{sim::kNullEntity};
+
   /// \brief controller update rate
   unsigned int update_rate{0};
 
@@ -511,6 +514,17 @@ bool GazeboSimSystem::initSim(
     }
   }
 
+  // Store the Gazebo model entity for use in registerSensors()
+  const sim::Entity model =
+    enableJoints.empty() ? sim::kNullEntity : _ecm.ParentEntity(enableJoints.begin()->second);
+  if (model == sim::kNullEntity) {
+    RCLCPP_ERROR_STREAM(
+      this->nh_->get_logger(),
+      "Could not determine the Gazebo model from the enabled joints.");
+    return false;
+  }
+  this->dataPtr->model_entity_ = model;
+
   registerSensors(hardware_info);
 
   return true;
@@ -519,6 +533,16 @@ bool GazeboSimSystem::initSim(
 void GazeboSimSystem::registerSensors(
   const hardware_interface::HardwareInfo & hardware_info)
 {
+  // Check if a sensor is owned by this model
+  auto ownedByModel = [this](sim::Entity e) {
+      for (e = this->dataPtr->ecm->ParentEntity(e); e != sim::kNullEntity;
+        e = this->dataPtr->ecm->ParentEntity(e))
+      {
+        if (e == this->dataPtr->model_entity_) {return true;}
+      }
+      return false;
+    };
+
   // Reference sensor components directly from hardware_info — no copy needed.
   const auto & sensor_components_ = hardware_info.sensors;
 
@@ -533,13 +557,15 @@ void GazeboSimSystem::registerSensors(
   // This is split in two steps: Count the number and type of sensor and associate the interfaces
   // So we have resize only once the structures where the data will be stored, and we can safely
   // use pointers to the structures
-
   this->dataPtr->ecm->Each<sim::components::Imu,
     sim::components::Name>(
     [&](const sim::Entity & _entity,
     const sim::components::Imu *,
     const sim::components::Name * _name) -> bool
     {
+      // Only register sensors that are owned by this model
+      if (!ownedByModel(_entity)) {return true;}
+
       auto imuData = std::make_shared<ImuData>();
       RCLCPP_INFO_STREAM(this->nh_->get_logger(), "Loading sensor: " << _name->Data());
 
@@ -604,6 +630,9 @@ void GazeboSimSystem::registerSensors(
     const sim::components::ForceTorque *,
     const sim::components::Name * _name) -> bool
     {
+      // Only register sensors that are owned by this model
+      if (!ownedByModel(_entity)) {return true;}
+
       auto ftData = std::make_shared<ForceTorqueData>();
       RCLCPP_INFO_STREAM(this->nh_->get_logger(), "Loading sensor: " << _name->Data());
 
@@ -657,6 +686,22 @@ void GazeboSimSystem::registerSensors(
       this->dataPtr->ft_sensors_.push_back(ftData);
       return true;
     });
+
+  // Warn about sensors listed in <ros2_control> that weren't registered
+  std::unordered_set<std::string> registered;
+  for (const auto & imu : this->dataPtr->imus_) {
+    registered.insert(imu->name);
+  }
+  for (const auto & ft : this->dataPtr->ft_sensors_) {
+    registered.insert(ft->name);
+  }
+  for (const auto & sensor : hardware_info.sensors) {
+    if (registered.find(sensor.name) == registered.end()) {
+      RCLCPP_WARN_STREAM(
+        this->nh_->get_logger(),
+        "Sensor '" << sensor.name << "' listed in <ros2_control> but not found in the this model.");
+    }
+  }
 }
 
 CallbackReturn

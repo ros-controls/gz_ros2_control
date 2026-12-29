@@ -144,6 +144,7 @@ protected:
   gz::sim::Entity add_sim_joint(const std::string & name)
   {
     const auto entity = ecm_.CreateEntity();
+    ecm_.SetParentEntity(entity, model_);
     ecm_.CreateComponent(entity, gz::sim::components::Joint());
     ecm_.CreateComponent(entity, gz::sim::components::Name(name));
     ecm_.CreateComponent(entity, gz::sim::components::JointType(sdf::JointType::REVOLUTE));
@@ -181,6 +182,7 @@ protected:
   gz::sim::Entity add_sim_sensor(const std::string & name, const std::string & topic = "")
   {
     const auto entity = ecm_.CreateEntity();
+    ecm_.SetParentEntity(entity, model_);
     ecm_.CreateComponent(entity, SensorComponentT(sdf::Sensor()));
     ecm_.CreateComponent(entity, gz::sim::components::Name(name));
     if (!topic.empty()) {
@@ -190,10 +192,12 @@ protected:
   }
 
   /// \brief Publish msg on the Gazebo topic until the state interface has the expected value
+  /// \return false if the value isn't reached after attempts * 50 ms
   /// \throws std::invalid_argument if the state interface is not exported
   template<typename MsgT>
   bool publish_until(
-    const std::string & topic, const MsgT & msg, const std::string & state, double expected)
+    const std::string & topic, const MsgT & msg, const std::string & state, double expected,
+    int attempts = 100)
   {
     gz::transport::Node node;
     auto publisher = node.Advertise<MsgT>(topic);
@@ -202,7 +206,7 @@ protected:
       throw std::invalid_argument("State interface '" + state + "' is not exported");
     }
     // Discovery is asynchronous, the first messages may be lost
-    for (int i = 0; i < 100; ++i) {
+    for (int i = 0; i < attempts; ++i) {
       publisher.Publish(msg);
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
       if (std::abs(state_interface->get_optional<double>().value() - expected) < 1e-9) {
@@ -259,6 +263,7 @@ protected:
 
   rclcpp::Node::SharedPtr node_;
   gz::sim::EntityComponentManager ecm_;
+  gz::sim::Entity model_{ecm_.CreateEntity()};
   std::map<std::string, gz::sim::Entity> sim_joints_;
   hardware_interface::HardwareInfo info_{};
   gz_ros2_control::GazeboSimSystem system_;
@@ -503,6 +508,7 @@ TEST_F(TestGazeboSimSystem, UnknownSensorInterfaceIsSkipped)
   info_.joints = {make_joint("joint1", {})};
 
   const auto imu = ecm_.CreateEntity();
+  ecm_.SetParentEntity(imu, model_);
   ecm_.CreateComponent(imu, gz::sim::components::Imu(sdf::Sensor()));
   ecm_.CreateComponent(imu, gz::sim::components::Name("imu_sensor"));
   hardware_interface::ComponentInfo sensor;
@@ -618,6 +624,60 @@ TEST_F(TestGazeboSimSystem, SensorNotInHardwareInfoIsSkipped)
 
   EXPECT_EQ(state_interfaces_.size(), 3u);
   read();
+}
+
+TEST_F(TestGazeboSimSystem, SensorInAnotherModelIsSkipped)
+{
+  add_sim_joint("joint1");
+  info_.joints = {make_joint("joint1", {})};
+  add_sim_sensor<gz::sim::components::Imu>("imu_sensor", "/test_gz_system/own_imu");
+  add_sim_sensor<gz::sim::components::ForceTorque>("ft_sensor", "/test_gz_system/own_ft");
+
+  // A second robot in the world with colliding sensor names
+  const auto other_model = ecm_.CreateEntity();
+  ecm_.SetParentEntity(
+    add_sim_sensor<gz::sim::components::Imu>("imu_sensor", "/test_gz_system/other_imu"),
+    other_model);
+  ecm_.SetParentEntity(
+    add_sim_sensor<gz::sim::components::ForceTorque>("ft_sensor", "/test_gz_system/other_ft"),
+    other_model);
+
+  info_.sensors = {
+    make_sensor("imu_sensor", kImuInterfaces),
+    make_sensor("ft_sensor", kForceTorqueInterfaces)};
+  ASSERT_TRUE(init_system());
+
+  // 3 joint state interfaces and one set of interfaces per sensor
+  EXPECT_EQ(
+    state_interfaces_.size(), 3u + kImuInterfaces.size() + kForceTorqueInterfaces.size());
+
+  // Subscribe to sensor topics
+  read();
+
+  // Check own_imu is registered and other_imu isn't
+  gz::msgs::IMU own_imu_msg;
+  own_imu_msg.mutable_linear_acceleration()->set_z(9.8);
+  ASSERT_TRUE(
+    publish_until(
+      "/test_gz_system/own_imu", own_imu_msg, "imu_sensor/linear_acceleration.z", 9.8));
+
+  gz::msgs::IMU other_imu_msg;
+  other_imu_msg.mutable_linear_acceleration()->set_z(19.6);
+  EXPECT_FALSE(
+    publish_until(
+      "/test_gz_system/other_imu", other_imu_msg, "imu_sensor/linear_acceleration.z", 19.6, 20));
+
+  // Check own_ft is registered and other_ft isn't
+  gz::msgs::Wrench own_wrench_msg;
+  own_wrench_msg.mutable_force()->set_z(1.0);
+  ASSERT_TRUE(
+    publish_until("/test_gz_system/own_ft", own_wrench_msg, "ft_sensor/force.z", 1.0));
+
+  gz::msgs::Wrench other_wrench_msg;
+  other_wrench_msg.mutable_force()->set_z(2.0);
+  EXPECT_FALSE(
+    publish_until(
+      "/test_gz_system/other_ft", other_wrench_msg, "ft_sensor/force.z", 2.0, 20));
 }
 
 TEST_F(TestGazeboSimSystem, SensorMissingInSimulationExportsNoInterfaces)
