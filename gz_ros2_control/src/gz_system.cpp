@@ -18,7 +18,9 @@
 #include <gz/msgs/wrench.pb.h>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
+#include <deque>
 #include <limits>
 #include <map>
 #include <memory>
@@ -217,6 +219,9 @@ public:
   /// \brief vector with the joint's names.
   std::vector<struct jointData> joints_;
 
+  /// \brief Per-joint flags requesting JointForceCmd removal on the next write().
+  std::deque<std::atomic<bool>> clear_effort_cmd_;
+
   /// \brief vector with the imus.
   std::vector<std::shared_ptr<ImuData>> imus_;
 
@@ -298,6 +303,10 @@ bool GazeboSimSystem::initSim(
 
 
   this->dataPtr->joints_.resize(hardware_info.joints.size());
+  this->dataPtr->clear_effort_cmd_.clear();
+  for (size_t j = 0; j < hardware_info.joints.size(); ++j) {
+    this->dataPtr->clear_effort_cmd_.emplace_back(false);
+  }
 
   this->dataPtr->position_proportional_gain_ = get_parameter_or_log(
     this->nh_, "position_proportional_gain", this->dataPtr->position_proportional_gain_);
@@ -810,6 +819,7 @@ GazeboSimSystem::perform_command_mode_switch(
     static_cast<ControlMethod_>(POSITION | VELOCITY | EFFORT);
 
   for (unsigned int j = 0; j < this->dataPtr->joints_.size(); j++) {
+    bool effort_stopped = false;
     for (const std::string & interface_name : stop_interfaces) {
       // Clear joint control method bits corresponding to stop interfaces
       if (interface_name == this->dataPtr->joints_[j].if_name_position) {
@@ -821,6 +831,7 @@ GazeboSimSystem::perform_command_mode_switch(
       } else if (interface_name == this->dataPtr->joints_[j].if_name_effort) {
         this->dataPtr->joints_[j].joint_control_method &=
           static_cast<ControlMethod_>(kAllControlMethodBits ^ EFFORT);
+        effort_stopped = true;
       }
     }
 
@@ -834,6 +845,13 @@ GazeboSimSystem::perform_command_mode_switch(
         this->dataPtr->joints_[j].joint_control_method |= EFFORT;
       }
     }
+
+    // Defer JointForceCmd removal to write() so ECM mutations stay in PreUpdate
+    const bool effort_active =
+      static_cast<bool>(this->dataPtr->joints_[j].joint_control_method & EFFORT);
+    if (effort_active || effort_stopped) {
+      this->dataPtr->clear_effort_cmd_[j].store(!effort_active, std::memory_order_release);
+    }
   }
 
   return hardware_interface::return_type::OK;
@@ -846,6 +864,14 @@ hardware_interface::return_type GazeboSimSystem::write(
   for (unsigned int i = 0; i < this->dataPtr->joints_.size(); ++i) {
     if (this->dataPtr->joints_[i].sim_joint == sim::kNullEntity) {
       continue;
+    }
+
+    if (this->dataPtr->clear_effort_cmd_[i].exchange(false, std::memory_order_acq_rel) &&
+      this->dataPtr->ecm->Component<sim::components::JointForceCmd>(
+        this->dataPtr->joints_[i].sim_joint))
+    {
+      this->dataPtr->ecm->RemoveComponent<sim::components::JointForceCmd>(
+        this->dataPtr->joints_[i].sim_joint);
     }
 
     if (this->dataPtr->joints_[i].joint_control_method & VELOCITY) {

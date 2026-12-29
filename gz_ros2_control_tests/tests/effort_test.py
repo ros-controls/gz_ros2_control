@@ -14,14 +14,18 @@
 # limitations under the License.
 
 import os
+import time
 import unittest
 
 from ament_index_python.packages import get_package_share_directory
+from builtin_interfaces.msg import Duration
+from control_msgs.action import FollowJointTrajectory
 from controller_manager.test_utils import (
     check_controllers_running,
     check_if_js_published,
     check_node_running
 )
+from controller_manager_msgs.srv import SwitchController
 from gz_ros2_control_tests.gazebo import stop_gazebo
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
@@ -33,7 +37,10 @@ from launch_testing.util import KeepAliveProc
 from launch_testing_ros import WaitForTopics
 import pytest
 import rclpy
+from rclpy.action import ActionClient
 from rosgraph_msgs.msg import Clock
+from sensor_msgs.msg import JointState
+from trajectory_msgs.msg import JointTrajectoryPoint
 
 
 # This function specifies the processes to be run for our test
@@ -87,35 +94,81 @@ class TestFixture(unittest.TestCase):
         )
 
     # -------------------------------
-    # Helper: check initial position
+    # Helpers: joint state and controller switching
     # -------------------------------
-    def _check_initial_slider_position(self):
-        from sensor_msgs.msg import JointState
-        msg = None
+    def _wait_for_joint_state(self, predicate=None, timeout_sec=15.0):
+        latest = None
 
-        def callback(m):
-            nonlocal msg
-            msg = m
+        def callback(msg):
+            nonlocal latest
+            if 'slider_to_cart' not in msg.name:
+                return
+            idx = msg.name.index('slider_to_cart')
+            if idx >= len(msg.position) or idx >= len(msg.velocity):
+                return
+            stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            latest = (stamp, msg.position[idx], msg.velocity[idx])
 
         sub = self.node.create_subscription(
             JointState,
             '/joint_states',
             callback,
-            10
+            10,
         )
 
-        end_time = self.node.get_clock().now().nanoseconds + int(10e9)
-        while msg is None and self.node.get_clock().now().nanoseconds < end_time:
-            rclpy.spin_once(self.node, timeout_sec=0.1)
+        matched = False
+        deadline = time.monotonic() + timeout_sec
+        try:
+            while time.monotonic() < deadline:
+                rclpy.spin_once(self.node, timeout_sec=0.05)
+                if latest is not None and (predicate is None or predicate(*latest)):
+                    matched = True
+                    break
+        finally:
+            self.node.destroy_subscription(sub)
 
-        self.node.destroy_subscription(sub)
+        self.assertIsNotNone(latest, 'No joint_state message received for slider_to_cart')
+        self.assertTrue(
+            matched,
+            f'JointState condition not met within {timeout_sec}s; last state={latest}',
+        )
+        return latest
 
-        self.assertIsNotNone(msg, 'No joint_state message received')
-        self.assertIn('slider_to_cart', msg.name)
+    def _deactivate_controller(self, controller_name, timeout_sec=15.0):
+        cli = self.node.create_client(
+            SwitchController,
+            '/controller_manager/switch_controller',
+        )
+        try:
+            self.assertTrue(
+                cli.wait_for_service(timeout_sec=timeout_sec),
+                '/controller_manager/switch_controller service not available',
+            )
+            req = SwitchController.Request()
+            req.activate_controllers = []
+            req.deactivate_controllers = [controller_name]
+            req.strictness = SwitchController.Request.STRICT
+            req.activate_asap = True
+            req.timeout = Duration(sec=5, nanosec=0)
 
-        joint_idx = msg.name.index('slider_to_cart')
+            future = cli.call_async(req)
+            deadline = time.monotonic() + timeout_sec
+            while not future.done() and time.monotonic() < deadline:
+                rclpy.spin_once(self.node, timeout_sec=0.05)
+
+            self.assertTrue(future.done(), 'switch_controller call timed out')
+            resp = future.result()
+            self.assertIsNotNone(resp, 'switch_controller returned None')
+            self.assertTrue(
+                resp.ok,
+                f'Failed to deactivate {controller_name}: {resp.message}',
+            )
+        finally:
+            self.node.destroy_client(cli)
+
+    def _check_initial_slider_position(self):
+        _, actual_value, _ = self._wait_for_joint_state(timeout_sec=10.0)
         expected_initial_value = 1.0
-        actual_value = msg.position[joint_idx]
 
         self.assertAlmostEqual(
             actual_value,
@@ -125,6 +178,78 @@ class TestFixture(unittest.TestCase):
         )
 
         print(f'Initial value verified: {actual_value} ≈ {expected_initial_value}')
+
+    def _deactivate_effort_and_verify_hold(self):
+        deadline = time.monotonic() + 25.0
+
+        def remaining():
+            return max(0.1, deadline - time.monotonic())
+
+        action_client = ActionClient(
+            self.node,
+            FollowJointTrajectory,
+            '/joint_trajectory_controller/follow_joint_trajectory',
+        )
+        try:
+            self.assertTrue(
+                action_client.wait_for_server(timeout_sec=remaining()),
+                'FollowJointTrajectory action server not available',
+            )
+            goal_start_stamp, start_pos, _ = self._wait_for_joint_state(timeout_sec=remaining())
+
+            goal = FollowJointTrajectory.Goal()
+            goal.trajectory.joint_names = ['slider_to_cart']
+            point = JointTrajectoryPoint()
+            point.positions = [start_pos + 3.0]
+            point.time_from_start = Duration(sec=3, nanosec=0)
+            goal.trajectory.points = [point]
+
+            send_future = action_client.send_goal_async(goal)
+            while not send_future.done() and time.monotonic() < deadline:
+                rclpy.spin_once(self.node, timeout_sec=0.05)
+            self.assertTrue(send_future.done(), 'send_goal_async timed out')
+            goal_handle = send_future.result()
+            self.assertIsNotNone(goal_handle, 'Goal handle is None')
+            self.assertTrue(goal_handle.accepted, 'Trajectory goal was rejected')
+
+            # Wait until the cart is actively cruising under effort control
+            move_stamp, _, _ = self._wait_for_joint_state(
+                predicate=lambda _t, _p, v: abs(v) > 0.3,
+                timeout_sec=remaining(),
+            )
+            self.assertLess(
+                move_stamp - goal_start_stamp,
+                2.0,
+                'Cart reached velocity threshold too late in the 3s trajectory',
+            )
+
+            # Deactivate the effort controller mid-motion (do not wait for goal SUCCEEDED)
+            self._deactivate_controller('joint_trajectory_controller', timeout_sec=remaining())
+
+            # Wait 0.2s of sim time for braking, then record baseline hold position
+            deact_stamp, _, _ = self._wait_for_joint_state(timeout_sec=remaining())
+            hold_stamp, pos_at_hold, _ = self._wait_for_joint_state(
+                predicate=lambda t, _p, _v: (t - deact_stamp) >= 0.2,
+                timeout_sec=remaining(),
+            )
+
+            # Verify the frictionless cart remains stopped for 1.0s of sim time
+            _, pos_after, vel_after = self._wait_for_joint_state(
+                predicate=lambda t, _p, _v: (t - hold_stamp) >= 1.0,
+                timeout_sec=remaining(),
+            )
+            self.assertLess(
+                abs(vel_after),
+                0.05,
+                f'Cart did not stop after effort deactivation: velocity={vel_after}',
+            )
+            self.assertLess(
+                abs(pos_after - pos_at_hold),
+                0.05,
+                f'Cart drifted after effort deactivation: {pos_at_hold} -> {pos_after}',
+            )
+        finally:
+            action_client.destroy()
 
     # -------------------------------
     # Main test
@@ -157,3 +282,6 @@ class TestFixture(unittest.TestCase):
                 process=proc_action,
                 allowable_exit_codes=[0]
             )
+
+        # 4) Deactivate effort controller mid-motion and verify joint holds position
+        self._deactivate_effort_and_verify_hold()
