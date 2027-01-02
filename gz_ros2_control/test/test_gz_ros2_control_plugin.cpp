@@ -102,8 +102,8 @@ std::optional<PluginConfig> Parse(const std::string & plugin_contents)
 class ScopedRclContext
 {
 public:
-  explicit ScopedRclContext(const std::string & param_file)
-  : param_file_(param_file)
+  ScopedRclContext(const std::string & param_file, const std::string & global_param_file)
+  : param_file_(param_file), global_param_file_(global_param_file)
   {
   }
 
@@ -112,22 +112,20 @@ public:
 
   ~ScopedRclContext()
   {
-    if (initialized_) {
+    if (rclcpp::ok()) {
       rclcpp::shutdown();
     }
     if (!param_file_.empty()) {
       std::remove(param_file_.c_str());
     }
-  }
-
-  void MarkInitialized()
-  {
-    initialized_ = true;
+    if (!global_param_file_.empty()) {
+      std::remove(global_param_file_.c_str());
+    }
   }
 
 private:
   std::string param_file_;
-  bool initialized_ = false;
+  std::string global_param_file_;
 };
 
 class GetEnabledJointsTest : public ::testing::Test
@@ -400,7 +398,7 @@ TEST(NodeParameterLoading, ParametersFileOverridesReachNode)
   const std::string global_param_file =
     (std::filesystem::temp_directory_path() /
     "test_gz_ros2_control_plugin_global_parameters.yaml").string();
-  ScopedRclContext scoped_context(param_file);
+  ScopedRclContext scoped_context(param_file, global_param_file);
   {
     std::ofstream out(param_file);
     ASSERT_TRUE(out.is_open());
@@ -432,8 +430,6 @@ TEST(NodeParameterLoading, ParametersFileOverridesReachNode)
     context_argv_storage[0].c_str(), context_argv_storage[1].c_str(),
     context_argv_storage[2].c_str(), context_argv_storage[3].c_str()};
   rclcpp::init(4, context_argv);
-  scoped_context.MarkInitialized();
-  std::remove(global_param_file.c_str());
 
   double loaded_gain = 0.0;
   bool loaded_hold_joints = false;
