@@ -26,7 +26,13 @@
   <test_depend>rclpy</test_depend>
   <test_depend>controller_manager</test_depend>
   <test_depend>ros2launch</test_depend>
+  <test_depend>ros_gz_bridge</test_depend>
+  <test_depend>ros_gz_interfaces</test_depend>
+  <test_depend>ros_gz_sim</test_depend>
   <test_depend>rosgraph_msgs</test_depend>
+  <test_depend>sensor_msgs</test_depend>
+  <test_depend>trajectory_msgs</test_depend>
+  <test_depend>xacro</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

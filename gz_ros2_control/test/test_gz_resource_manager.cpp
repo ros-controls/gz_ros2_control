@@ -25,11 +25,14 @@
 
 #include <hardware_interface/hardware_info.hpp>
 #include <hardware_interface/types/hardware_interface_return_values.hpp>
+#include <hardware_interface/types/lifecycle_state_names.hpp>
 #include <hardware_interface/types/resource_manager_params.hpp>
+#include <lifecycle_msgs/msg/state.hpp>
 #include <rclcpp/duration.hpp>
 #include <rclcpp/node.hpp>
 #include <rclcpp/time.hpp>
 #include <rclcpp/utilities.hpp>
+#include <rclcpp_lifecycle/state.hpp>
 
 #include "gz_resource_manager.hpp"
 #include "gz_ros2_control/gz_system_interface.hpp"
@@ -37,6 +40,7 @@
 namespace
 {
 constexpr unsigned int kUpdateRate = 100;
+constexpr double kJointPosition = 0.5;
 
 /// \brief What the fake system does in initSim
 enum class InitSimResult
@@ -81,6 +85,9 @@ public:
 
   hardware_interface::return_type read(const rclcpp::Time &, const rclcpp::Duration &) override
   {
+    for (const auto & [name, description] : joint_state_interfaces_) {
+      set_state(name, kJointPosition);
+    }
     return hardware_interface::return_type::OK;
   }
 
@@ -285,6 +292,34 @@ TEST_F(TestGZResourceManager, FailureStopsLoadingTheRemainingSystems)
   const auto & status = resource_manager->get_components_status();
   EXPECT_EQ(status.size(), 1u);
   EXPECT_TRUE(status.count("system1"));
+}
+
+TEST_F(TestGZResourceManager, ResetCommandsHoldsUnclaimedJoints)
+{
+  auto resource_manager = make_resource_manager({});
+  ASSERT_TRUE(
+    load(
+      *resource_manager, robot_description(
+        {ros2_control_tag("system1", "fake1", "joint1"),
+          ros2_control_tag("system2", "fake2", "joint2")})));
+  rclcpp_lifecycle::State active(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
+    hardware_interface::lifecycle_state_names::ACTIVE);
+  ASSERT_EQ(
+    resource_manager->set_component_state("system1", active), hardware_interface::return_type::OK);
+  ASSERT_EQ(
+    resource_manager->set_component_state("system2", active), hardware_interface::return_type::OK);
+  resource_manager->read(rclcpp::Time(0, 0), rclcpp::Duration(0, 0));
+
+  ASSERT_TRUE(resource_manager->claim_command_interface("joint1/position").set_value(2.0));
+  auto claimed = resource_manager->claim_command_interface("joint2/position");
+  ASSERT_TRUE(claimed.set_value(2.0));
+
+  resource_manager->ResetCommands();
+
+  EXPECT_EQ(
+    resource_manager->claim_command_interface("joint1/position").get_optional(), kJointPosition);
+  EXPECT_EQ(claimed.get_optional(), 2.0);
 }
 
 TEST_F(TestGZResourceManager, UnknownPluginFailsWithPluginlib)

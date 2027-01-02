@@ -13,7 +13,9 @@ endif()
 # Find dependencies
 find_package(ament_cmake REQUIRED)
 find_package(controller_manager REQUIRED)
+find_package(controller_manager_msgs REQUIRED)
 find_package(hardware_interface REQUIRED)
+find_package(lifecycle_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
@@ -71,6 +73,8 @@ target_link_libraries(${PROJECT_NAME}-system
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   PRIVATE
+  ${controller_manager_msgs_TARGETS}
+  ${lifecycle_msgs_TARGETS}
   # BUILD_INTERFACE keeps the static helper library out of the exported targets
   $<BUILD_INTERFACE:gz_ros2_control_plugin_utils>
   $<BUILD_INTERFACE:gz_resource_manager>

@@ -230,6 +230,10 @@ or via ROS parameters:
       hold_joints: false
       position_proportional_gain: 0.5
 
+When the simulation is reset, the controller manager and its controllers are kept.
+The active controllers are deactivated and activated again, so they start from the initial state of the joints and forget their previous goals.
+This needs the robot to be part of the world file, because Gazebo removes models that were spawned later when it is reset.
+
 Additionally, one can specify a namespace and remapping rules, which will be forwarded to the controller_manager, the hardware component nodes and loaded controllers. Add the following ``<ros>`` section:
 
 .. tabs::

@@ -29,7 +29,8 @@ class GazeboSimROS2ControlPlugin
   : public sim::System,
   public sim::ISystemConfigure,
   public sim::ISystemPreUpdate,
-  public sim::ISystemPostUpdate
+  public sim::ISystemPostUpdate,
+  public sim::ISystemReset
 {
 public:
   /// \brief Constructor
@@ -53,6 +54,11 @@ public:
   void PostUpdate(
     const sim::UpdateInfo & _info,
     const sim::EntityComponentManager & _ecm) override;
+
+  /// \brief Keep the controller manager and its controllers when the simulation is reset
+  void Reset(
+    const sim::UpdateInfo & _info,
+    sim::EntityComponentManager & _ecm) override;
 
 private:
   /// \brief Private data pointer.
