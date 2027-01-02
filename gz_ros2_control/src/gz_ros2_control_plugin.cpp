@@ -175,14 +175,22 @@ void GazeboSimROS2ControlPlugin::Configure(
   }
   // Create a default context, if not already
   if (!rclcpp::ok()) {
-    rclcpp::init(
-      static_cast<int>(argv.size()), argv.data(), rclcpp::InitOptions(),
-      rclcpp::SignalHandlerOptions::None);
+    try {
+      rclcpp::init(
+        static_cast<int>(argv.size()), argv.data(), rclcpp::InitOptions(),
+        rclcpp::SignalHandlerOptions::None);
+    } catch (const std::exception & ex) {
+      RCLCPP_ERROR(logger, "Failed to create gz_ros2_control node: %s", ex.what());
+      return;
+    }
   }
 
   std::string node_name = "gz_ros_control";
 
-  this->dataPtr->node_ = rclcpp::Node::make_shared(node_name, ns);
+  this->dataPtr->node_ = detail::CreatePluginNode(node_name, ns, arguments, logger);
+  if (!this->dataPtr->node_) {
+    return;
+  }
   this->dataPtr->executor_ = std::make_shared<rclcpp::executors::MultiThreadedExecutor>();
   this->dataPtr->executor_->add_node(this->dataPtr->node_);
   auto spin = [this]()
@@ -224,6 +232,7 @@ void GazeboSimROS2ControlPlugin::Configure(
   arguments.push_back("-p");
   arguments.push_back("use_sim_time:=true");
   options.arguments(arguments);
+  options.use_global_arguments(false);
   this->dataPtr->controller_manager_.reset(
     new controller_manager::ControllerManager(
       std::move(resource_manager_),
